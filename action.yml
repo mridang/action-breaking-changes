@@ -1,0 +1,50 @@
+name: Breaking Changes
+
+description: |
+  Find breaking API changes in a pull request, using breakdance.
+
+author: mridang
+branding:
+  color: blue
+  icon: box
+
+inputs:
+  language:
+    description: >
+      The language the documentation was generated for. One of java,
+      dotnet, php, python, ruby, typescript, go, rust, swift or dart.
+    required: true
+
+  workflow:
+    description: >
+      The file name of the workflow that uploads the docs as
+      `docs-<sha>` artifacts. The base commit's docs are read from its
+      successful push runs of this workflow.
+    required: false
+    default: docs.yml
+
+  path:
+    description: >
+      The folder inside the docs artifact to compare. Use it for the
+      dart and swift layouts, where the docs of one package sit in a
+      subfolder. Defaults to the artifact root.
+    required: false
+    default: .
+
+  breakdance-version:
+    description: >
+      The breakdance release to install from GitHub, without the leading
+      `v`.
+    required: false
+    default: 1.5.3
+
+  github-token:
+    description: >
+      GitHub token used to list workflow runs and download the docs
+      artifacts of the base commit. It needs `actions: read`.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: node24
+  main: dist/main.cjs
