@@ -1,6 +1,6 @@
 # Breaking Changes GitHub Action
 
-A GitHub Action that finds breaking API changes in a pull request. It compares the API documentation of the pull request's base commit with the documentation of its head commit, using [`breakdance`](https://github.com/mridang/breakdance), and fails the check when a change would break callers.
+A GitHub Action that finds breaking API changes in a pull request. It compares the API documentation of the base commit with that of the head commit. It uses [`breakdance`](https://github.com/mridang/breakdance) to do so. The check fails for any breaking change.
 
 ## Features
 
@@ -15,9 +15,9 @@ A GitHub Action that finds breaking API changes in a pull request. It compares t
 
 ## Usage
 
-The action needs the API documentation of both commits. The docs workflow must upload that documentation as an artifact named `docs-<sha>` on every push to `master` and on every pull request. The base commit's documentation comes from its successful push run, and the head commit's documentation comes from the pull request run.
+The action needs the API documentation of both commits. The docs workflow must upload that documentation as an artifact named `docs-<sha>` on every push to `master` and on every pull request. On a pull request, `<sha>` is the head commit of the pull request, not the merge commit that `github.sha` holds. The base commit's documentation comes from its successful push run, and the head commit's documentation comes from the pull request run. You can also upload the docs as a raw tar file named `docs-<sha>.tar`, by setting `archive: false` on `actions/upload-artifact` (v7). The root of the tar must be the docs folder, and the action unpacks it before it compares the docs.
 
-Add a second job to your docs workflow (e.g., `.github/workflows/docs.yml`).
+To use this action, add a second job to your docs workflow, such as `.github/workflows/docs.yml`.
 
 ```yaml
 name: Docs
@@ -44,7 +44,7 @@ jobs:
       - name: Upload the docs
         uses: actions/upload-artifact@v4
         with:
-          name: docs-${{ github.sha }}
+          name: docs-${{ github.event.pull_request.head.sha || github.sha }}
           path: docs
 
   breaking-changes:
@@ -62,13 +62,14 @@ jobs:
 
 The `breaking-changes` job runs only on pull requests, after the documentation for the pull request's head commit is uploaded.
 
-## Inputs
+### Inputs
 
-- **`language`** (required): The language the documentation was generated for. One of `java`, `dotnet`, `php`, `python`, `ruby`, `typescript`, `go`, `rust`, `swift` or `dart`.
-- **`workflow`** (optional, default: `docs.yml`): The file name of the workflow that uploads the docs. The base commit's documentation is read from its successful push runs of this workflow.
-- **`path`** (optional, default: `.`): The folder inside the docs artifact to compare. Use it for the `dart` and `swift` layouts, where the docs of one package sit in a subfolder.
-- **`breakdance-version`** (optional, default: `1.5.3`): The `breakdance` release to install from GitHub, without the leading `v`.
-- **`github-token`** (optional, default: `${{ github.token }}`): The token used to list workflow runs and download the base commit's artifacts. It needs `actions: read`.
+- `language` (required): The language the documentation was generated for. One of `java`, `dotnet`, `php`, `python`, `ruby`, `typescript`, `go`, `rust`, `swift` or `dart`.
+- `workflow` (optional, default: `docs.yml`): The file name of the workflow that uploads the docs. The base commit's documentation is read from its successful push runs of this workflow.
+- `path` (optional, default: `.`): The folder inside the docs artifact to compare. Use it for the `dart` and `swift` layouts, where the docs of one package sit in a subfolder.
+- `source-root` (optional, default: empty): The repo folder of the documented package, such as `packages/testcontainers_core`. It is passed to `breakdance` as `--source-root`. It is not the same as `path`, which names a folder inside the docs artifact, so do not set one from the other. Leave it empty to omit the flag.
+- `breakdance-version` (optional, default: `1.5.3`): The `breakdance` release to install from GitHub, without the leading `v`.
+- `github-token` (optional, default: `${{ github.token }}`): The token used to list workflow runs and download the base commit's artifacts. It needs `actions: read`.
 
 ## Outputs
 
@@ -83,14 +84,24 @@ None
 - **No docs for the head commit**: The check fails, because the docs workflow did not upload the documentation for the pull request.
 - **Events other than `pull_request`**: The action skips the comparison and emits a notice.
 
-## Platform
+## Known Issues
 
-`breakdance` is published for Linux on `x64` and `arm64`, so the action runs on `ubuntu-latest` and on other Linux runners.
+- **Linux only**: `breakdance` is published for Linux on `x64` and `arm64`. The action fails on macOS and Windows runners, so run it on `ubuntu-latest` or another Linux runner.
+- **Same run only**: The head commit's docs are read from the current workflow run. The docs job must therefore run in the same run as the pull request.
+- **Base docs must exist**: The base commit needs a successful push run of the docs workflow that uploaded its `docs-<sha>` artifact. Without it, the check passes with a warning and compares nothing.
+
+## Useful links
+
+- **[breakdance](https://github.com/mridang/breakdance):** The tool this action runs to compare the API documentation.
+- **[Storing workflow data as artifacts](https://docs.github.com/en/actions/using-workflows/storing-workflow-data-as-artifacts):** How the docs workflow uploads the documentation that this action reads.
+- **[GitHub Actions Documentation](https://docs.github.com/en/actions):** The official documentation for GitHub Actions.
 
 ## Contributing
 
-Please open an issue before sending a pull request, so the change can be agreed first.
+If you have suggestions for how this app could be improved, or
+want to report a bug, open an issue—we'd love all and any
+contributions.
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+Apache License 2.0 © 2025 Mridang Agarwalla

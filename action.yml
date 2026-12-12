@@ -31,6 +31,15 @@ inputs:
     required: false
     default: .
 
+  source-root:
+    description: >
+      The repo folder of the documented package, such as
+      `packages/testcontainers_core`, passed to breakdance as
+      `--source-root`. It is not the same as `path`, which names a folder
+      inside the docs artifact. Leave it empty to omit the flag.
+    required: false
+    default: ''
+
   breakdance-version:
     description: >
       The breakdance release to install from GitHub, without the leading

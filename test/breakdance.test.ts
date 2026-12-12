@@ -1,218 +1,240 @@
 /**
- * @file Tests for the breakdance installer and runner, with the exec and
- * download helpers replaced by mocks.
+ * @file Tests for the breakdance runner and asset naming. The runner tests
+ * call a stand-in binary written to a temporary folder, so no breakdance
+ * release is downloaded.
  */
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { chmod, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { describe, expect, test } from '@jest/globals';
 import {
-  describe,
-  it,
-  expect,
-  beforeEach,
-  afterEach,
-  jest,
-} from '@jest/globals';
-
-/* eslint-disable tslop/no-module-mocking -- the installer imports the exec and tool-cache helpers at load time, so both are replaced with jest.unstable_mockModule */
-
-/** The options that the runner passes to the exec helpers. */
-interface ExecOptions {
-  ignoreReturnCode?: boolean;
-}
-
-/** The output that the exec helper returns when it captures the output. */
-interface CapturedOutput {
-  exitCode: number;
-  stdout: string;
-  stderr: string;
-}
-
-const exec =
-  jest.fn<
-    (command: string, args: string[], options?: ExecOptions) => Promise<number>
-  >();
-const getExecOutput =
-  jest.fn<
-    (
-      command: string,
-      args: string[],
-      options?: ExecOptions,
-    ) => Promise<CapturedOutput>
-  >();
-const downloadTool =
-  jest.fn<(url: string, destination: string) => Promise<string>>();
-
-jest.unstable_mockModule('@actions/exec', () => ({ exec, getExecOutput }));
-jest.unstable_mockModule('@actions/tool-cache', () => ({ downloadTool }));
-
-/* eslint-enable tslop/no-module-mocking -- the module mocks end here */
-
-const {
   breakdanceAssetName,
   checkBreakingChanges,
   importSnapshot,
-  installBreakdance,
-} = await import('../src/breakdance.js');
-
-let workDir: string;
-const originalPlatform = process.platform;
-const originalArch = process.arch;
+} from '../src/breakdance.js';
+import { withTemporaryDir } from './helpers/with-temporary-dir.js';
 
 /**
- * Pins the platform and architecture that the installer reads.
- * @param platform - The platform to report.
- * @param arch - The architecture to report.
+ * The stand-in breakdance binary. `ir import` prints a snapshot id, or fails
+ * when the folder name ends in `missing`. `ir check` appends its arguments to
+ * the log file named in `fake-config.json`, next to the binary, and exits with
+ * the code given there. The config file is read instead of the environment,
+ * because Jest does not pass environment changes on to child processes.
  */
-function pinRunner(platform: string, arch: string): void {
-  Object.defineProperty(process, 'platform', { value: platform });
-  Object.defineProperty(process, 'arch', { value: arch });
+const FAKE_BINARY = String.raw`#!/usr/bin/env node
+const { appendFileSync, readFileSync } = require('node:fs');
+const path = require('node:path');
+const config = JSON.parse(
+  readFileSync(path.join(__dirname, 'fake-config.json'), 'utf8'),
+);
+const [command, subcommand, language, input] = process.argv.slice(2);
+if (command !== 'ir') {
+  process.exit(64);
+}
+if (subcommand === 'import') {
+  if (input.endsWith('missing')) {
+    process.stderr.write('error: no such folder\n');
+    process.exit(2);
+  }
+  if (input.endsWith('nosnap')) {
+    process.stdout.write('done\n');
+    process.exit(0);
+  }
+  process.stdout.write(input.endsWith('base') ? 'snapshot 1\n' : 'snapshot 4\n');
+  process.exit(0);
+}
+appendFileSync(config.logFile, JSON.stringify(process.argv.slice(2)) + '\n');
+process.exit(config.checkExit);
+`;
+
+/**
+ * Writes the stand-in breakdance binary, and its config, into a folder.
+ * @param folder - The folder that receives the binary.
+ * @param checkExit - The exit code that `ir check` returns.
+ * @returns The path of the binary and the path of the check log.
+ * @example
+ * ```ts
+ * const { binary, logFile } = await writeFakeBinary('/tmp/work', 1);
+ * ```
+ */
+async function writeFakeBinary(
+  folder: string,
+  checkExit = 0,
+): Promise<{ binary: string; logFile: string }> {
+  const binary = path.join(folder, 'breakdance');
+  const logFile = path.join(folder, 'check.log');
+  await writeFile(binary, FAKE_BINARY);
+  await chmod(binary, 0o755);
+  await writeFile(
+    path.join(folder, 'fake-config.json'),
+    JSON.stringify({ checkExit, logFile }),
+  );
+  return { binary, logFile };
 }
 
-beforeEach(async () => {
-  workDir = await mkdtemp(path.join(tmpdir(), 'breakdance-test-'));
-});
-
-afterEach(async () => {
-  jest.clearAllMocks();
-  pinRunner(originalPlatform, originalArch);
-  await rm(workDir, { recursive: true, force: true });
-});
-
 describe('breakdanceAssetName', () => {
-  it('maps linux x64 to the amd64 release asset', () => {
+  test('maps linux x64 to the amd64 release asset', () => {
     expect(breakdanceAssetName('linux', 'x64')).toBe('breakdance-linux-amd64');
   });
 
-  it('maps linux arm64 to the arm64 release asset', () => {
+  test('maps linux arm64 to the arm64 release asset', () => {
     expect(breakdanceAssetName('linux', 'arm64')).toBe(
       'breakdance-linux-arm64',
     );
   });
 
-  it('refuses platforms other than linux', () => {
+  test('refuses platforms other than linux', () => {
     expect(() => breakdanceAssetName('darwin', 'arm64')).toThrow(
       'breakdance is only released for Linux, but this runner is darwin.',
     );
   });
 
-  it('refuses architectures that are not released', () => {
+  test('refuses architectures that are not released', () => {
     expect(() => breakdanceAssetName('linux', 'ppc64')).toThrow(
       'breakdance is not released for the ppc64 architecture on Linux.',
     );
   });
 });
 
-describe('installBreakdance', () => {
-  it('downloads the versioned release asset and makes it executable', async () => {
-    pinRunner('linux', 'x64');
-    const downloaded = path.join(workDir, 'breakdance-linux-amd64');
-    await writeFile(downloaded, '#!/bin/sh\n');
-    downloadTool.mockResolvedValue(downloaded);
-
-    const binary = await installBreakdance('1.5.3', workDir);
-
-    expect(downloadTool).toHaveBeenCalledWith(
-      'https://github.com/mridang/breakdance/releases/download/v1.5.3/breakdance-linux-amd64',
-      path.join(workDir, 'breakdance-linux-amd64'),
-    );
-    expect(binary).toBe(downloaded);
-    const { mode } = await stat(binary);
-    expect(mode.toString(8).slice(-3)).toBe('755');
-  });
-
-  it('fails before downloading on an unsupported platform', async () => {
-    pinRunner('win32', 'x64');
-
-    await expect(installBreakdance('1.5.3', workDir)).rejects.toThrow(
-      'breakdance is only released for Linux',
-    );
-    expect(downloadTool).not.toHaveBeenCalled();
-  });
-});
-
 describe('importSnapshot', () => {
-  it('returns the snapshot id that ir import prints', async () => {
-    getExecOutput.mockResolvedValue({
-      exitCode: 0,
-      stdout: 'snapshot 3\n',
-      stderr: '',
-    });
+  test('returns the snapshot id that ir import prints', async () =>
+    withTemporaryDir(async ({ tmp }) => {
+      const { binary } = await writeFakeBinary(tmp);
 
-    await expect(
-      importSnapshot('breakdance', 'typescript', './docs', './base.db'),
-    ).resolves.toBe('3');
-    expect(getExecOutput).toHaveBeenCalledWith(
-      'breakdance',
-      ['ir', 'import', 'typescript', './docs', '--db', './base.db'],
-      expect.objectContaining({ ignoreReturnCode: true }),
-    );
-  });
+      await expect(
+        importSnapshot(binary, 'typescript', './base', path.join(tmp, 'a.db')),
+      ).resolves.toBe('1');
+    })());
 
-  it('throws with the error text when the import exits non-zero', async () => {
-    getExecOutput.mockResolvedValue({
-      exitCode: 2,
-      stdout: '',
-      stderr: 'error: no such folder\n',
-    });
+  test('throws with the error text when the import exits non-zero', async () =>
+    withTemporaryDir(async ({ tmp }) => {
+      const { binary } = await writeFakeBinary(tmp);
 
-    await expect(
-      importSnapshot('breakdance', 'typescript', './missing', './base.db'),
-    ).rejects.toThrow(
-      'breakdance could not import ./missing: error: no such folder',
-    );
-  });
+      await expect(
+        importSnapshot(
+          binary,
+          'typescript',
+          './missing',
+          path.join(tmp, 'a.db'),
+        ),
+      ).rejects.toThrow(
+        'breakdance could not import ./missing: error: no such folder',
+      );
+    })());
 
-  it('throws when the import prints no snapshot id', async () => {
-    getExecOutput.mockResolvedValue({
-      exitCode: 0,
-      stdout: 'done\n',
-      stderr: '',
-    });
+  test('throws when the import prints no snapshot id', async () =>
+    withTemporaryDir(async ({ tmp }) => {
+      const { binary } = await writeFakeBinary(tmp);
 
-    await expect(
-      importSnapshot('breakdance', 'typescript', './docs', './base.db'),
-    ).rejects.toThrow('breakdance could not import ./docs: done');
-  });
+      await expect(
+        importSnapshot(
+          binary,
+          'typescript',
+          './nosnap',
+          path.join(tmp, 'a.db'),
+        ),
+      ).rejects.toThrow('breakdance could not import ./nosnap: done');
+    })());
 });
 
 describe('checkBreakingChanges', () => {
-  it('imports both folders and returns the exit code of ir check', async () => {
-    getExecOutput
-      .mockResolvedValueOnce({
-        exitCode: 0,
-        stdout: 'snapshot 1\n',
-        stderr: '',
-      })
-      .mockResolvedValueOnce({
-        exitCode: 0,
-        stdout: 'snapshot 4\n',
-        stderr: '',
+  test('imports both folders and returns the exit code of ir check', async () =>
+    withTemporaryDir(async ({ tmp }) => {
+      const { binary, logFile } = await writeFakeBinary(tmp, 1);
+
+      const exitCode = await checkBreakingChanges({
+        binary,
+        language: 'typescript',
+        base: path.join(tmp, 'base'),
+        head: path.join(tmp, 'head'),
+        workDir: tmp,
       });
-    exec.mockResolvedValue(1);
 
-    const exitCode = await checkBreakingChanges({
-      binary: '/bin/breakdance',
-      language: 'typescript',
-      base: '/docs/base',
-      head: '/docs/head',
-      workDir,
-    });
-
-    expect(exitCode).toBe(1);
-    expect(exec).toHaveBeenCalledWith(
-      '/bin/breakdance',
-      [
+      expect(exitCode).toBe(1);
+      const logged: unknown = JSON.parse(await readFile(logFile, 'utf8'));
+      expect(logged).toEqual([
         'ir',
         'check',
-        `${path.join(workDir, 'base.db')}#1`,
-        `${path.join(workDir, 'head.db')}#4`,
+        `${path.join(tmp, 'base.db')}#1`,
+        `${path.join(tmp, 'head.db')}#4`,
         '--language',
         'typescript',
         '--reporter',
         'console,github',
-      ],
-      expect.objectContaining({ ignoreReturnCode: true }),
-    );
-  });
+      ]);
+    })());
+
+  test('appends --source-root when a source root is given', async () =>
+    withTemporaryDir(async ({ tmp }) => {
+      const { binary, logFile } = await writeFakeBinary(tmp, 0);
+
+      await checkBreakingChanges({
+        binary,
+        language: 'typescript',
+        base: path.join(tmp, 'base'),
+        head: path.join(tmp, 'head'),
+        workDir: tmp,
+        sourceRoot: 'packages/testcontainers_core',
+      });
+
+      const logged: unknown = JSON.parse(await readFile(logFile, 'utf8'));
+      expect(logged).toEqual([
+        'ir',
+        'check',
+        `${path.join(tmp, 'base.db')}#1`,
+        `${path.join(tmp, 'head.db')}#4`,
+        '--language',
+        'typescript',
+        '--reporter',
+        'console,github',
+        '--source-root',
+        'packages/testcontainers_core',
+      ]);
+    })());
+
+  test('omits --source-root when no source root is given', async () =>
+    withTemporaryDir(async ({ tmp }) => {
+      const { binary, logFile } = await writeFakeBinary(tmp, 0);
+
+      await checkBreakingChanges({
+        binary,
+        language: 'typescript',
+        base: path.join(tmp, 'base'),
+        head: path.join(tmp, 'head'),
+        workDir: tmp,
+      });
+
+      const logged: unknown = JSON.parse(await readFile(logFile, 'utf8'));
+      expect(logged).not.toContain('--source-root');
+    })());
+
+  test('returns exit code 2 when ir check cannot run', async () =>
+    withTemporaryDir(async ({ tmp }) => {
+      const { binary } = await writeFakeBinary(tmp, 2);
+
+      const exitCode = await checkBreakingChanges({
+        binary,
+        language: 'typescript',
+        base: path.join(tmp, 'base'),
+        head: path.join(tmp, 'head'),
+        workDir: tmp,
+      });
+
+      expect(exitCode).toBe(2);
+    })());
+
+  test('throws without checking when the base import fails', async () =>
+    withTemporaryDir(async ({ tmp }) => {
+      const { binary, logFile } = await writeFakeBinary(tmp);
+
+      await expect(
+        checkBreakingChanges({
+          binary,
+          language: 'typescript',
+          base: path.join(tmp, 'missing'),
+          head: path.join(tmp, 'head'),
+          workDir: tmp,
+        }),
+      ).rejects.toThrow('breakdance could not import');
+      await expect(readFile(logFile, 'utf8')).rejects.toThrow();
+    })());
 });

@@ -9,6 +9,11 @@ import { getInput, info, notice, setFailed, warning } from '@actions/core';
 import { context } from '@actions/github';
 import { downloadDocumentation } from './documentation.js';
 import { checkBreakingChanges, installBreakdance } from './breakdance.js';
+import type {
+  DownloadedDocumentation,
+  DocumentationRequest,
+} from './documentation.js';
+import type { CheckRequest } from './breakdance.js';
 
 /** The languages breakdance can compare, in the order the docs list them. */
 const LANGUAGES = [
@@ -26,6 +31,65 @@ const LANGUAGES = [
 
 /** A language that breakdance can compare. */
 type Language = (typeof LANGUAGES)[number];
+
+/** The parts of the GitHub context that the action reads. */
+export interface ActionContext {
+  /** The name of the event that started the workflow run. */
+  eventName: string;
+  /** The event payload. */
+  payload: { pull_request?: unknown };
+  /** The repository that the workflow run belongs to. */
+  repo: { owner: string; repo: string };
+}
+
+/** The steps that `run` calls. Tests replace them with fakes. */
+export interface ActionSteps {
+  /** Downloads the docs of the base and head commits. */
+  downloadDocumentation: (
+    request: DocumentationRequest,
+  ) => Promise<DownloadedDocumentation>;
+  /** Installs the breakdance binary and returns its path. */
+  installBreakdance: (version: string, workDir: string) => Promise<string>;
+  /** Imports both folders and returns the exit code of `ir check`. */
+  checkBreakingChanges: (request: CheckRequest) => Promise<number>;
+}
+
+/** The steps that the action uses when it runs. */
+const DEFAULT_STEPS: ActionSteps = {
+  downloadDocumentation,
+  installBreakdance,
+  checkBreakingChanges,
+};
+
+/**
+ * Tells whether a value is an instance of the GitHub context class.
+ * @param value - The value to check.
+ * @returns True when the value was built by the context class.
+ * @example
+ * ```ts
+ * const ok = isContext(createContext()); // true
+ * ```
+ */
+function isContext(value: unknown): value is ActionContext {
+  return value instanceof context.constructor;
+}
+
+/**
+ * Builds a fresh GitHub context, which re-reads the workflow environment.
+ * @returns A new context.
+ * @throws {TypeError} If the context class cannot be constructed.
+ * @example
+ * ```ts
+ * const ghContext = createContext();
+ * ```
+ */
+function createContext(): ActionContext {
+  const created: unknown = Reflect.construct(context.constructor, []);
+  if (!isContext(created)) {
+    throw new TypeError('Could not create the GitHub context.');
+  }
+  return created;
+}
 
 /**
  * Tells whether a value is one of the languages breakdance can compare.
@@ -133,33 +197,40 @@ function reportOutcome(exitCode: number): void {
 /**
  * Runs the action: compares the docs of a pull request's base and head commits.
  * Events other than `pull_request` are skipped with a notice.
+ * @param ghCtx - The GitHub context, defaults to a new context that reads the
+ * workflow environment.
+ * @param steps - The steps that download, install and check. Defaults to the
+ * real implementations.
  * @returns A promise that resolves once the outcome is reported.
  * @example
  * ```ts
  * await run();
  * ```
  */
-export async function run(): Promise<void> {
+export async function run(
+  ghCtx: ActionContext = createContext(),
+  steps: ActionSteps = DEFAULT_STEPS,
+): Promise<void> {
   try {
     const language = readLanguage();
-    if (context.eventName !== 'pull_request') {
+    if (ghCtx.eventName !== 'pull_request') {
       notice(
-        `The event "${context.eventName}" is not a pull request, so there is nothing to compare.`,
+        `The event "${ghCtx.eventName}" is not a pull request, so there is nothing to compare.`,
       );
       return;
     }
     const { headSha, baseSha } = readPullRequestShas(
-      context.payload.pull_request,
+      ghCtx.payload.pull_request,
     );
     const workDir = path.join(
       process.env.RUNNER_TEMP ?? os.tmpdir(),
       'breaking-changes',
     );
     await mkdir(workDir, { recursive: true });
-    const documentation = await downloadDocumentation({
+    const documentation = await steps.downloadDocumentation({
       token: getInput('github-token', { required: true }),
-      owner: context.repo.owner,
-      repo: context.repo.repo,
+      owner: ghCtx.repo.owner,
+      repo: ghCtx.repo.repo,
       workflow: getInput('workflow') || 'docs.yml',
       headSha,
       baseSha,
@@ -172,16 +243,18 @@ export async function run(): Promise<void> {
       return;
     }
     const subfolder = getInput('path') || '.';
-    const binary = await installBreakdance(
+    const sourceRoot = getInput('source-root');
+    const binary = await steps.installBreakdance(
       getInput('breakdance-version') || '1.5.3',
       workDir,
     );
-    const exitCode = await checkBreakingChanges({
+    const exitCode = await steps.checkBreakingChanges({
       binary,
       language,
       base: path.join(documentation.base, subfolder),
       head: path.join(documentation.head, subfolder),
       workDir,
+      ...(sourceRoot === '' ? {} : { sourceRoot }),
     });
     reportOutcome(exitCode);
   } catch (error) {

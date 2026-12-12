@@ -1,87 +1,23 @@
 /**
- * @file Tests for the action's main logic, with the docs and breakdance modules
- * replaced by mocks.
+ * @file Tests for the action's main logic. The inputs come from the environment
+ * as the runner sets them, and the download and breakdance steps are replaced
+ * with fakes passed to `run`. Outcomes are read from the workflow commands
+ * written to stdout.
  */
-/* eslint-disable tslop/no-module-mocking -- the entrypoint imports the GitHub and core helpers at load time, so each module is replaced with jest.unstable_mockModule */
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
-  describe,
-  it,
-  expect,
-  beforeEach,
   afterEach,
+  beforeEach,
+  describe,
+  expect,
   jest,
+  test,
 } from '@jest/globals';
-
-/** The inputs that locate the docs artifacts, as the documentation module reads them. */
-interface DocumentationRequest {
-  token: string;
-  owner: string;
-  repo: string;
-  workflow: string;
-  headSha: string;
-  baseSha: string;
-  workDir: string;
-}
-
-/** The inputs that the entrypoint passes to the breakdance check. */
-interface BreakingCheckRequest {
-  binary: string;
-  language: string;
-  base: string;
-  head: string;
-  workDir: string;
-}
-
-/** The pull request object carried by the event payload. */
-interface EventPayload {
-  pull_request?: unknown;
-}
-
-const inputs: Record<string, string> = {};
-
-const core = {
-  getInput: jest.fn((name: string) => inputs[name] ?? ''),
-  info: jest.fn(),
-  notice: jest.fn(),
-  setFailed: jest.fn(),
-  warning: jest.fn(),
-};
-
-const github = {
-  context: {
-    eventName: 'pull_request',
-    payload: {} as EventPayload,
-    repo: { owner: 'octo', repo: 'action' },
-  },
-};
-
-const documentation = {
-  downloadDocumentation: jest.fn<
-    (request: DocumentationRequest) => Promise<{
-      base: string | null;
-      head: string;
-    }>
-  >(),
-};
-
-const breakdance = {
-  installBreakdance:
-    jest.fn<(version: string, workDir: string) => Promise<string>>(),
-  checkBreakingChanges:
-    jest.fn<(request: BreakingCheckRequest) => Promise<number>>(),
-};
-
-jest.unstable_mockModule('@actions/core', () => core);
-jest.unstable_mockModule('@actions/github', () => github);
-jest.unstable_mockModule('../src/documentation.js', () => documentation);
-jest.unstable_mockModule('../src/breakdance.js', () => breakdance);
-
-const { run } = await import('../src/index.js');
-
-/* eslint-enable tslop/no-module-mocking -- the module mocks end here */
+// noinspection ES6PreferShortImport
+import { run } from '../src/index.js';
+import { withEnvVariables } from './helpers/with-env-variables.js';
+import { withTemporaryDir } from './helpers/with-temporary-dir.js';
+import type { ActionContext, ActionSteps } from '../src/index.js';
 
 /** The head and base commits of the pull request in every test. */
 const PULL_REQUEST = {
@@ -89,64 +25,179 @@ const PULL_REQUEST = {
   base: { sha: 'basesha' },
 };
 
-let runnerTemporary: string;
+/** The exit code the process had before the test ran. */
+const originalExitCode = process.exitCode;
 
-beforeEach(async () => {
-  runnerTemporary = await mkdtemp(path.join(tmpdir(), 'index-test-'));
-  process.env.RUNNER_TEMP = runnerTemporary;
-  Object.assign(inputs, {
-    language: 'typescript',
-    'github-token': 'token',
-    workflow: 'docs.yml',
-    path: '.',
-    'breakdance-version': '1.5.3',
-  });
-  github.context.eventName = 'pull_request';
-  github.context.payload = { pull_request: PULL_REQUEST };
-  documentation.downloadDocumentation.mockResolvedValue({
-    base: '/docs/base',
-    head: '/docs/head',
-  });
-  breakdance.installBreakdance.mockResolvedValue('/bin/breakdance');
-  breakdance.checkBreakingChanges.mockResolvedValue(0);
+/**
+ * Builds a GitHub context for an event.
+ * @param eventName - The name of the event.
+ * @param payload - The event payload.
+ * @returns The context that `run` reads.
+ * @example
+ * ```ts
+ * const ghContext = buildContext('push', {});
+ * ```
+ */
+function buildContext(
+  eventName: string,
+  payload?: Record<string, unknown>,
+): ActionContext {
+  return {
+    eventName,
+    payload: payload ?? { pull_request: PULL_REQUEST },
+    repo: { owner: 'octo', repo: 'action' },
+  };
+}
+
+/**
+ * Drops one input from the default inputs, so the action sees it as unset.
+ * @param name - The input to drop.
+ * @returns The default inputs without that input.
+ * @example
+ * ```ts
+ * const inputs = withoutInput('language');
+ * ```
+ */
+function withoutInput(name: string): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(DEFAULT_INPUTS).filter(([key]) => key !== name),
+  );
+}
+
+/**
+ * Builds the fake steps that replace the download, install and check calls.
+ * @param overrides - The steps to replace.
+ * @returns The fake steps.
+ * @example
+ * ```ts
+ * const steps = buildSteps({ checkBreakingChanges: async () => 1 });
+ * ```
+ */
+function buildSteps(overrides: Partial<ActionSteps> = {}): ActionSteps {
+  return {
+    downloadDocumentation: jest.fn<ActionSteps['downloadDocumentation']>(
+      async () => ({ base: '/docs/base', head: '/docs/head' }),
+    ),
+    installBreakdance: jest.fn<ActionSteps['installBreakdance']>(
+      async () => '/bin/breakdance',
+    ),
+    checkBreakingChanges: jest.fn<ActionSteps['checkBreakingChanges']>(
+      async () => 0,
+    ),
+    ...overrides,
+  };
+}
+
+/**
+ * Runs the action with the given inputs, and captures what it writes to stdout.
+ * @param inputs - The action inputs, keyed by their names in the workflow.
+ * @param steps - The fake steps to run with.
+ * @param ghContext - The GitHub context to run with.
+ * @returns The text that the action wrote to stdout.
+ * @example
+ * ```ts
+ * const output = await runAction({ language: 'typescript' }, buildSteps());
+ * ```
+ */
+async function runAction(
+  inputs: Record<string, string>,
+  steps: ActionSteps,
+  ghContext: ActionContext = buildContext('pull_request'),
+): Promise<string> {
+  const chunks: string[] = [];
+  const stdoutSpy = jest
+    .spyOn(process.stdout, 'write')
+    .mockImplementation((chunk: string | Uint8Array): boolean => {
+      chunks.push(
+        typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString(),
+      );
+      return true;
+    });
+
+  try {
+    await withTemporaryDir(async ({ tmp }) =>
+      withEnvVariables(
+        {
+          ...Object.fromEntries(
+            Object.entries(inputs).map(([key, value]) => [
+              `INPUT_${key.replaceAll(' ', '_').toUpperCase()}`,
+              value,
+            ]),
+          ),
+          RUNNER_TEMP: tmp,
+        },
+        async () => run(ghContext, steps),
+      )(),
+    )();
+  } finally {
+    stdoutSpy.mockRestore();
+  }
+  return chunks.join('');
+}
+
+/** The inputs that every test starts from. */
+const DEFAULT_INPUTS = {
+  language: 'typescript',
+  'github-token': 'token',
+  workflow: 'docs.yml',
+  path: '.',
+  'breakdance-version': '1.5.3',
+};
+
+beforeEach(() => {
+  process.exitCode = originalExitCode;
 });
 
-afterEach(async () => {
+afterEach(() => {
+  process.exitCode = originalExitCode;
   jest.clearAllMocks();
-  delete process.env.RUNNER_TEMP;
-  await rm(runnerTemporary, { recursive: true, force: true });
 });
 
 describe('run', () => {
-  it('reports no breaking changes when breakdance exits 0', async () => {
-    await run();
+  test('reports no breaking changes when breakdance exits 0', async () => {
+    const output = await runAction(DEFAULT_INPUTS, buildSteps());
 
-    expect(core.setFailed).not.toHaveBeenCalled();
-    expect(core.info).toHaveBeenCalledWith('No breaking changes found.');
+    expect(output).toContain('No breaking changes found.');
+    expect(output).not.toContain('::error::');
   });
 
-  it('fails the step when breakdance finds a breaking change', async () => {
-    breakdance.checkBreakingChanges.mockResolvedValue(1);
+  test('fails the step when breakdance finds a breaking change', async () => {
+    const output = await runAction(
+      DEFAULT_INPUTS,
+      buildSteps({
+        checkBreakingChanges: jest.fn<ActionSteps['checkBreakingChanges']>(
+          async () => 1,
+        ),
+      }),
+    );
 
-    await run();
-
-    expect(core.setFailed).toHaveBeenCalledWith('Breaking change found.');
+    expect(output).toContain('::error::Breaking change found.');
   });
 
-  it('fails the step with a clear message when breakdance errors', async () => {
-    breakdance.checkBreakingChanges.mockResolvedValue(2);
+  test('fails the step with a clear message when breakdance errors', async () => {
+    const output = await runAction(
+      DEFAULT_INPUTS,
+      buildSteps({
+        checkBreakingChanges: jest.fn<ActionSteps['checkBreakingChanges']>(
+          async () => 2,
+        ),
+      }),
+    );
 
-    await run();
-
-    expect(core.setFailed).toHaveBeenCalledWith('The check could not run.');
+    expect(output).toContain('::error::The check could not run.');
   });
 
-  it('compares the base and head folders with the path input applied', async () => {
-    inputs.path = 'packages/api';
+  test('compares the base and head folders with the path input applied', async () => {
+    const checkBreakingChanges = jest.fn<ActionSteps['checkBreakingChanges']>(
+      async () => 0,
+    );
 
-    await run();
+    await runAction(
+      { ...DEFAULT_INPUTS, path: 'packages/api' },
+      buildSteps({ checkBreakingChanges }),
+    );
 
-    expect(breakdance.checkBreakingChanges).toHaveBeenCalledWith(
+    expect(checkBreakingChanges).toHaveBeenCalledWith(
       expect.objectContaining({
         language: 'typescript',
         binary: '/bin/breakdance',
@@ -156,74 +207,147 @@ describe('run', () => {
     );
   });
 
-  it('installs the configured breakdance version', async () => {
-    inputs['breakdance-version'] = '1.6.0';
+  test('passes the source-root input to the breakdance check', async () => {
+    const checkBreakingChanges = jest.fn<ActionSteps['checkBreakingChanges']>(
+      async () => 0,
+    );
 
-    await run();
+    await runAction(
+      { ...DEFAULT_INPUTS, 'source-root': 'packages/testcontainers_core' },
+      buildSteps({ checkBreakingChanges }),
+    );
 
-    expect(breakdance.installBreakdance).toHaveBeenCalledWith(
-      '1.6.0',
-      expect.any(String),
+    expect(checkBreakingChanges).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceRoot: 'packages/testcontainers_core',
+      }),
     );
   });
 
-  it('warns and succeeds when the base commit has no docs', async () => {
-    documentation.downloadDocumentation.mockResolvedValue({
-      base: null,
-      head: '/docs/head',
-    });
-
-    await run();
-
-    expect(core.warning).toHaveBeenCalledWith(
-      expect.stringContaining('nothing was compared'),
-    );
-    expect(breakdance.checkBreakingChanges).not.toHaveBeenCalled();
-    expect(core.setFailed).not.toHaveBeenCalled();
-  });
-
-  it('fails when the head commit has no docs', async () => {
-    documentation.downloadDocumentation.mockRejectedValue(
-      new Error('No docs artifact named docs-headsha was found in this run.'),
+  test('omits the source root from the breakdance check when the input is empty', async () => {
+    const checkBreakingChanges = jest.fn<ActionSteps['checkBreakingChanges']>(
+      async () => 0,
     );
 
-    await run();
+    await runAction(
+      { ...DEFAULT_INPUTS, 'source-root': '' },
+      buildSteps({ checkBreakingChanges }),
+    );
 
-    expect(core.setFailed).toHaveBeenCalledWith(
-      'No docs artifact named docs-headsha was found in this run.',
+    expect(checkBreakingChanges.mock.calls[0][0]).not.toHaveProperty(
+      'sourceRoot',
     );
   });
 
-  it('skips events other than pull_request with a notice', async () => {
-    github.context.eventName = 'push';
-
-    await run();
-
-    expect(core.notice).toHaveBeenCalledWith(
-      expect.stringContaining('not a pull request'),
+  test('installs the configured breakdance version', async () => {
+    const installBreakdance = jest.fn<ActionSteps['installBreakdance']>(
+      async () => '/bin/breakdance',
     );
-    expect(documentation.downloadDocumentation).not.toHaveBeenCalled();
-    expect(core.setFailed).not.toHaveBeenCalled();
+
+    await runAction(
+      { ...DEFAULT_INPUTS, 'breakdance-version': '1.6.0' },
+      buildSteps({ installBreakdance }),
+    );
+
+    expect(installBreakdance).toHaveBeenCalledWith('1.6.0', expect.any(String));
   });
 
-  it('fails for a language that breakdance does not support', async () => {
-    inputs.language = 'cobol';
-
-    await run();
-
-    expect(core.setFailed).toHaveBeenCalledWith(
-      expect.stringContaining('Unsupported language "cobol"'),
+  test('installs breakdance 1.5.3 when no version is set', async () => {
+    const installBreakdance = jest.fn<ActionSteps['installBreakdance']>(
+      async () => '/bin/breakdance',
     );
-    expect(documentation.downloadDocumentation).not.toHaveBeenCalled();
+    await runAction(
+      withoutInput('breakdance-version'),
+      buildSteps({ installBreakdance }),
+    );
+
+    expect(installBreakdance).toHaveBeenCalledWith('1.5.3', expect.any(String));
   });
 
-  it('fails when the pull request payload has no commits', async () => {
-    github.context.payload = { pull_request: { head: {} } };
+  test('warns and succeeds when the base commit has no docs', async () => {
+    const checkBreakingChanges = jest.fn<ActionSteps['checkBreakingChanges']>(
+      async () => 0,
+    );
 
-    await run();
+    const output = await runAction(
+      DEFAULT_INPUTS,
+      buildSteps({
+        downloadDocumentation: async () => ({ base: null, head: '/docs/head' }),
+        checkBreakingChanges,
+      }),
+    );
 
-    expect(core.setFailed).toHaveBeenCalledWith(
-      'The pull request payload has no head or base commit.',
+    expect(output).toContain('::warning::');
+    expect(output).toContain('nothing was compared');
+    expect(output).not.toContain('::error::');
+    expect(checkBreakingChanges).not.toHaveBeenCalled();
+  });
+
+  test('fails when the head commit has no docs', async () => {
+    const output = await runAction(
+      DEFAULT_INPUTS,
+      buildSteps({
+        downloadDocumentation: async () => {
+          throw new Error(
+            'No docs artifact named docs-headsha was found in this run.',
+          );
+        },
+      }),
+    );
+
+    expect(output).toContain(
+      '::error::No docs artifact named docs-headsha was found in this run.',
+    );
+  });
+
+  test('skips events other than pull_request with a notice', async () => {
+    const downloadDocumentation = jest.fn<ActionSteps['downloadDocumentation']>(
+      async () => ({ base: '/docs/base', head: '/docs/head' }),
+    );
+
+    const output = await runAction(
+      DEFAULT_INPUTS,
+      buildSteps({ downloadDocumentation }),
+      buildContext('push', {}),
+    );
+
+    expect(output).toContain('::notice::');
+    expect(output).toContain('not a pull request');
+    expect(downloadDocumentation).not.toHaveBeenCalled();
+    expect(output).not.toContain('::error::');
+  });
+
+  test('fails for a language that breakdance does not support', async () => {
+    const downloadDocumentation = jest.fn<ActionSteps['downloadDocumentation']>(
+      async () => ({ base: '/docs/base', head: '/docs/head' }),
+    );
+
+    const output = await runAction(
+      { ...DEFAULT_INPUTS, language: 'cobol' },
+      buildSteps({ downloadDocumentation }),
+    );
+
+    expect(output).toContain('::error::Unsupported language "cobol".');
+    expect(downloadDocumentation).not.toHaveBeenCalled();
+  });
+
+  test('fails when the language input is missing', async () => {
+    const output = await runAction(withoutInput('language'), buildSteps());
+
+    expect(output).toContain(
+      '::error::Input required and not supplied: language',
+    );
+  });
+
+  test('fails when the pull request payload has no commits', async () => {
+    const output = await runAction(
+      DEFAULT_INPUTS,
+      buildSteps(),
+      buildContext('pull_request', { pull_request: { head: {} } }),
+    );
+
+    expect(output).toContain(
+      '::error::The pull request payload has no head or base commit.',
     );
   });
 });

@@ -31,6 +31,11 @@ export interface CheckRequest {
   head: string;
   /** The folder that receives the database files. */
   workDir: string;
+  /**
+   * The repo folder of the documented package, passed as `--source-root`.
+   * Omitted when undefined.
+   */
+  sourceRoot?: string;
 }
 
 /**
@@ -163,6 +168,9 @@ export async function checkBreakingChanges(
       request.language,
       '--reporter',
       'console,github',
+      ...(request.sourceRoot === undefined
+        ? []
+        : ['--source-root', request.sourceRoot]),
     ],
     { ignoreReturnCode: true },
   );

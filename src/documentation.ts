@@ -1,6 +1,6 @@
 /**
- * @file Downloads the TypeDoc artifacts of a pull request's base and head
- * commits, unpacking the raw tar files that are uploaded without an archive.
+ * @file Downloads the docs artifacts of a pull request's base and head commits,
+ * unpacking the raw tar files that are uploaded without an archive.
  */
 import { mkdir, open, readdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -18,7 +18,7 @@ const TAR_MAGIC = 'ustar';
 const RUNS_TO_SEARCH = 10;
 
 /** The location of a workflow run that is outside the current run. */
-interface RunLocation {
+export interface RunLocation {
   /** The token that can read the workflow run's artifacts. */
   token: string;
   /** The id of the workflow run. */
@@ -27,6 +27,28 @@ interface RunLocation {
   repositoryOwner: string;
   /** The name of the repository that holds the run. */
   repositoryName: string;
+}
+
+/** An artifact as the artifact service lists it. */
+export interface NamedArtifact {
+  /** The id of the artifact. */
+  id: number;
+  /** The name the artifact was uploaded under. */
+  name: string;
+}
+
+/** The GitHub calls that the docs download makes. */
+export interface DocumentationClient {
+  /** Lists the successful push runs of the documentation workflow for a commit. */
+  listRunIds(request: DocumentationRequest, sha: string): Promise<number[]>;
+  /** Lists the artifacts of the current run, or of the run in `location`. */
+  listArtifacts(location?: RunLocation): Promise<NamedArtifact[]>;
+  /** Downloads one artifact into a folder, from the current run or `location`. */
+  downloadArtifact(
+    artifactId: number,
+    destination: string,
+    location?: RunLocation,
+  ): Promise<void>;
 }
 
 /** The docs folders downloaded for a pull request. */
@@ -80,7 +102,7 @@ export function documentationArtifactNames(sha: string): string[] {
  * const found = firstNamedArtifact(artifacts, ['docs-abc', 'docs-abc.tar']);
  * ```
  */
-function firstNamedArtifact<T extends { name: string }>(
+export function firstNamedArtifact<T extends { name: string }>(
   artifacts: T[],
   names: string[],
 ): T | undefined {
@@ -98,7 +120,7 @@ function firstNamedArtifact<T extends { name: string }>(
  * const isTar = await isTarFile('/tmp/docs-abc123.tar');
  * ```
  */
-async function isTarFile(file: string): Promise<boolean> {
+export async function isTarFile(file: string): Promise<boolean> {
   const handle = await open(file, 'r');
   try {
     const header = Buffer.alloc(TAR_MAGIC_OFFSET + TAR_MAGIC.length);
@@ -123,7 +145,7 @@ async function isTarFile(file: string): Promise<boolean> {
  * const docsDir = await unpackArtifact('/tmp/raw', '/tmp/unpacked');
  * ```
  */
-async function unpackArtifact(
+export async function unpackArtifact(
   downloaded: string,
   unpackInto: string,
 ): Promise<string> {
@@ -145,6 +167,7 @@ async function unpackArtifact(
 
 /**
  * Downloads one artifact and returns the folder that holds its docs.
+ * @param client - The GitHub calls to download the artifact with.
  * @param artifactId - The id of the artifact to download.
  * @param destination - The folder that receives the download.
  * @param location - The run to read the artifact from, when it is not the
@@ -152,70 +175,47 @@ async function unpackArtifact(
  * @returns The folder that holds the docs of the artifact.
  * @example
  * ```ts
- * const dir = await fetchArtifact(42, '/tmp/head');
+ * const dir = await fetchArtifact(client, 42, '/tmp/head');
  * ```
  */
 async function fetchArtifact(
+  client: DocumentationClient,
   artifactId: number,
   destination: string,
   location?: RunLocation,
 ): Promise<string> {
   const downloaded = path.join(destination, 'raw');
   await mkdir(downloaded, { recursive: true });
-  await artifact.downloadArtifact(artifactId, {
-    path: downloaded,
-    findBy: location,
-  });
+  await client.downloadArtifact(artifactId, downloaded, location);
   return unpackArtifact(downloaded, path.join(destination, 'docs'));
-}
-
-/**
- * Finds the docs artifact of the current workflow run for a commit.
- * @param sha - The commit the docs were generated for.
- * @returns The artifact id, or `undefined` when the run has none.
- * @example
- * ```ts
- * const id = await findHeadArtifactId('abc123');
- * ```
- */
-async function findHeadArtifactId(sha: string): Promise<number | undefined> {
-  const { artifacts } = await artifact.listArtifacts();
-  return firstNamedArtifact(artifacts, documentationArtifactNames(sha))?.id;
 }
 
 /**
  * Finds the docs of the base commit in the successful push runs of the
  * documentation workflow.
  * @param request - The inputs that locate the docs artifacts.
- * @returns The folder that holds the base docs, or `undefined` when no run
- * for the base commit has them.
+ * @param client - The GitHub calls that list runs and artifacts.
+ * @returns The folder that holds the base docs, or `null` when no run for the
+ * base commit has them.
  * @example
  * ```ts
- * const base = await downloadBaseDocumentation(request);
+ * const base = await downloadBaseDocumentation(request, client);
  * ```
  */
 async function downloadBaseDocumentation(
   request: DocumentationRequest,
+  client: DocumentationClient,
 ): Promise<string | null> {
-  const octokit = getOctokit(request.token);
-  const { data } = await octokit.rest.actions.listWorkflowRuns({
-    owner: request.owner,
-    repo: request.repo,
-    workflow_id: request.workflow,
-    head_sha: request.baseSha,
-    event: 'push',
-    status: 'success',
-    per_page: RUNS_TO_SEARCH,
-  });
+  const runIds = await client.listRunIds(request, request.baseSha);
   const matches = await Promise.all(
-    data.workflow_runs.map(async (run) => {
+    runIds.map(async (runId) => {
       const location: RunLocation = {
         token: request.token,
-        workflowRunId: run.id,
+        workflowRunId: runId,
         repositoryOwner: request.owner,
         repositoryName: request.repo,
       };
-      const { artifacts } = await artifact.listArtifacts({ findBy: location });
+      const artifacts = await client.listArtifacts(location);
       const found = firstNamedArtifact(
         artifacts,
         documentationArtifactNames(request.baseSha),
@@ -228,6 +228,7 @@ async function downloadBaseDocumentation(
     return null;
   }
   return fetchArtifact(
+    client,
     match.id,
     path.join(request.workDir, 'base'),
     match.location,
@@ -238,8 +239,10 @@ async function downloadBaseDocumentation(
  * Downloads the docs of the pull request's base and head commits. The base
  * docs are optional, and the head docs are required.
  * @param request - The inputs that locate the docs artifacts.
- * @returns The base folder, or `undefined` when no base docs exist, and the
- * head folder.
+ * @param client - The GitHub calls that list runs and artifacts. Defaults to
+ * the GitHub API and the artifact service.
+ * @returns The base folder, or `null` when no base docs exist, and the head
+ * folder.
  * @throws {Error} If the head commit has no docs artifact in the current run.
  * @example
  * ```ts
@@ -248,14 +251,63 @@ async function downloadBaseDocumentation(
  */
 export async function downloadDocumentation(
   request: DocumentationRequest,
+  client: DocumentationClient = createDocumentationClient(request.token),
 ): Promise<DownloadedDocumentation> {
-  const base = await downloadBaseDocumentation(request);
-  const headId = await findHeadArtifactId(request.headSha);
-  if (headId === undefined) {
+  const base = await downloadBaseDocumentation(request, client);
+  const artifacts = await client.listArtifacts();
+  const headArtifact = firstNamedArtifact(
+    artifacts,
+    documentationArtifactNames(request.headSha),
+  );
+  if (headArtifact === undefined) {
     throw new Error(
       `No docs artifact named docs-${request.headSha} was found in this run. Upload the docs with the ${request.workflow} workflow first.`,
     );
   }
-  const head = await fetchArtifact(headId, path.join(request.workDir, 'head'));
+  const head = await fetchArtifact(
+    client,
+    headArtifact.id,
+    path.join(request.workDir, 'head'),
+  );
   return { base, head };
+}
+
+/**
+ * Creates the GitHub calls that the docs download makes, backed by the GitHub
+ * API and the artifact service.
+ * @param token - The token used to read workflow runs and their artifacts.
+ * @returns The client that the download uses.
+ * @example
+ * ```ts
+ * const client = createDocumentationClient(token);
+ * ```
+ */
+function createDocumentationClient(token: string): DocumentationClient {
+  const octokit = getOctokit(token);
+  return {
+    async listRunIds(request, sha) {
+      const { data } = await octokit.rest.actions.listWorkflowRuns({
+        owner: request.owner,
+        repo: request.repo,
+        workflow_id: request.workflow,
+        head_sha: sha,
+        event: 'push',
+        status: 'success',
+        per_page: RUNS_TO_SEARCH,
+      });
+      return data.workflow_runs.map((run) => run.id);
+    },
+    async listArtifacts(location) {
+      const { artifacts } = await artifact.listArtifacts(
+        location === undefined ? undefined : { findBy: location },
+      );
+      return artifacts;
+    },
+    async downloadArtifact(artifactId, destination, location) {
+      await artifact.downloadArtifact(artifactId, {
+        path: destination,
+        findBy: location,
+      });
+    },
+  };
 }

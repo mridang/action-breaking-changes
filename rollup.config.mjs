@@ -1,12 +1,11 @@
 /**
  * @file Rollup build configuration that bundles the action into a single
- * CommonJS file, inlining its templates and package metadata.
+ * CommonJS file, inlining the package metadata its dependencies require.
  */
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { builtinModules } from 'node:module';
 import resolve from '@rollup/plugin-node-resolve';
-import alias from '@rollup/plugin-alias';
 import commonjs from '@rollup/plugin-commonjs';
 import json from '@rollup/plugin-json';
 import typescript from '@rollup/plugin-typescript';
@@ -36,47 +35,6 @@ async function replaceAllAsync(code, pattern, replacer) {
       code.slice(segmentStart(index), found.index) + replacements[index],
   );
   return rewritten.join('') + code.slice(segmentStart(matches.length));
-}
-
-const patched = path.resolve('src/load.patch.ts');
-
-/**
- * Rollup plugin that inlines the Handlebars templates a dependency reads at runtime. It is a class so that the
- * plugin context Rollup passes as this to each hook is a legitimate use of this.
- */
-class InlineHbsPlugin {
-  name = 'inline-hbs';
-
-  async transform(code, id) {
-    const readFilePattern =
-      /readFile\s*\(\s*resolve\s*\(\s*__dirname\s*,\s*(['"`])(.+?\.hbs)\1\s*\)\s*,\s*['"`]utf-8['"`]\s*\)/gu;
-
-    const rewrittenCode = await replaceAllAsync(
-      code,
-      readFilePattern,
-      async (match, _quote, hbsPath) => {
-        try {
-          const filePath = path.resolve(path.dirname(id), hbsPath);
-          const fileContent = await readFile(filePath, 'utf8');
-          return JSON.stringify(fileContent);
-        } catch (error) {
-          this.warn(
-            `Failed to inline '${hbsPath}' for ${id}: ${error.message}`,
-          );
-          return match;
-        }
-      },
-    );
-
-    if (rewrittenCode !== code) {
-      return {
-        code: rewrittenCode,
-        map: null,
-      };
-    }
-
-    return null;
-  }
 }
 
 /**
@@ -163,15 +121,6 @@ const createRollupConfig = (configOverrides = {}) => ({
       preferConst: true,
       compact: true,
     }),
-    alias({
-      entries: [
-        {
-          find: './utils/load-plugin.js',
-          replacement: patched,
-        },
-      ],
-    }),
-    new InlineHbsPlugin(),
     new InlinePackageJsonPlugin(),
     resolve({
       exportConditions: ['node', 'default'],

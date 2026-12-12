@@ -15,12 +15,10 @@
     "test:watch": "npm run test -- --watch",
     "typecheck": "tsc --noEmit"
   },
-  "main": "dist/main.js",
-  "types": "dist/main.d.ts",
+  "main": "dist/main.cjs",
   "exports": {
     ".": {
-      "types": "./dist/main.d.ts",
-      "default": "./dist/main.js"
+      "default": "./dist/main.cjs"
     },
     "./package.json": "./package.json"
   },
@@ -55,7 +53,7 @@
   "dependencies": {
     "@actions/artifact": "^6.3.1",
     "@actions/core": "^3.0.1",
-    "@actions/exec": "^3.0.0",
+    "@actions/exec": "^1.1.1",
     "@actions/github": "^9.1.1",
     "@actions/tool-cache": "^4.0.0"
   },
@@ -63,7 +61,6 @@
     "@eslint/compat": "^2.1.1",
     "@jest/globals": "^29.7.0",
     "@mridang/eslint-defaults": "^2.7.0",
-    "@rollup/plugin-alias": "^5.1.1",
     "@rollup/plugin-commonjs": "^28.0.3",
     "@rollup/plugin-json": "^6.1.0",
     "@rollup/plugin-node-resolve": "^16.0.1",
