@@ -9,6 +9,7 @@ import path from 'node:path';
 import { describe, expect, jest, test } from '@jest/globals';
 import {
   documentationArtifactNames,
+  successfulPushRunIds,
   downloadDocumentation,
   firstNamedArtifact,
   isTarFile,
@@ -283,4 +284,17 @@ describe('downloadDocumentation', () => {
         `No docs artifact named docs-${HEAD_SHA} was found in this run.`,
       );
     })());
+});
+
+describe('successfulPushRunIds', () => {
+  test('keeps only the successful runs that a push started', () => {
+    expect(
+      successfulPushRunIds([
+        { id: 1, event: 'push', conclusion: 'success' },
+        { id: 2, event: 'pull_request', conclusion: 'success' },
+        { id: 3, event: 'push', conclusion: 'failure' },
+        { id: 4, event: 'push', conclusion: null },
+      ]),
+    ).toEqual([1]);
+  });
 });

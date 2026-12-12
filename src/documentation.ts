@@ -273,6 +273,24 @@ export async function downloadDocumentation(
 }
 
 /**
+ * Picks the runs that a push started and that succeeded. The runs are filtered
+ * here because the `status` filter of GitHub's API can omit older runs.
+ * @param runs - The workflow runs of one commit.
+ * @returns The ids of the successful push runs.
+ * @example
+ * ```ts
+ * const ids = successfulPushRunIds(data.workflow_runs);
+ * ```
+ */
+export function successfulPushRunIds(
+  runs: { id: number; event: string; conclusion: string | null }[],
+): number[] {
+  return runs.flatMap((run) =>
+    run.event === 'push' && run.conclusion === 'success' ? [run.id] : [],
+  );
+}
+
+/**
  * Creates the GitHub calls that the docs download makes, backed by the GitHub
  * API and the artifact service.
  * @param token - The token used to read workflow runs and their artifacts.
@@ -291,11 +309,9 @@ function createDocumentationClient(token: string): DocumentationClient {
         repo: request.repo,
         workflow_id: request.workflow,
         head_sha: sha,
-        event: 'push',
-        status: 'success',
         per_page: RUNS_TO_SEARCH,
       });
-      return data.workflow_runs.map((run) => run.id);
+      return successfulPushRunIds(data.workflow_runs);
     },
     async listArtifacts(location) {
       const { artifacts } = await artifact.listArtifacts(
