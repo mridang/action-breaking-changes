@@ -9,6 +9,14 @@ import { getInput, info, notice, setFailed, warning } from '@actions/core';
 import { context } from '@actions/github';
 import { downloadDocumentation } from './documentation.js';
 import { checkBreakingChanges, installBreakdance } from './breakdance.js';
+
+/** @public Documented because ActionSteps refers to it. */
+export type { CheckRequest } from './breakdance.js';
+/** @public Documented because ActionSteps refers to them. */
+export type {
+  DocumentationRequest,
+  DownloadedDocumentation,
+} from './documentation.js';
 import type {
   DownloadedDocumentation,
   DocumentationRequest,
