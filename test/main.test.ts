@@ -4,12 +4,14 @@
 import { expect, test } from '@jest/globals';
 import { withEnvVariables } from './helpers/with-env-variables.js';
 
-test('the main entrypoint module can be imported and awaited', async () =>
-  withEnvVariables(
-    { INPUT_LANGUAGE: 'typescript', GITHUB_EVENT_NAME: 'push' },
-    async () => {
-      // noinspection ES6PreferShortImport
-      const entrypoint = await import('../src/main.js');
-      await expect(entrypoint.default).resolves.toBeUndefined();
-    },
-  )());
+describe('main entrypoint', () => {
+  test('the main entrypoint module can be imported and awaited', async () =>
+    withEnvVariables(
+      { INPUT_LANGUAGE: 'typescript', GITHUB_EVENT_NAME: 'push' },
+      async () => {
+        // noinspection ES6PreferShortImport
+        const entrypoint = await import('../src/main.js');
+        await expect(entrypoint.default).resolves.toBeUndefined();
+      },
+    )());
+});
