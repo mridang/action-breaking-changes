@@ -56,15 +56,13 @@ jobs:
     steps:
       - name: Find breaking changes
         uses: mridang/action-breaking-changes@v1
-        with:
-          language: typescript
 ```
 
 The `breaking-changes` job runs only on pull requests, after the documentation for the pull request's head commit is uploaded.
 
 ### Inputs
 
-- `language` (required): The language the documentation was generated for. One of `java`, `dotnet`, `php`, `python`, `ruby`, `typescript`, `go`, `rust`, `swift` or `dart`.
+- `language` (optional, default: the repository's main language on GitHub): The language the documentation was generated for. One of `java`, `dotnet`, `php`, `python`, `ruby`, `typescript`, `go`, `rust`, `swift` or `dart`. Set it when the documented code is not in the repository's main language.
 - `workflow` (optional, default: `docs.yml`): The file name of the workflow that uploads the docs. The base commit's documentation is read from its successful push runs of this workflow.
 - `path` (optional, default: `.`): The folder inside the docs artifact to compare. Use it for the `dart` and `swift` layouts, where the docs of one package sit in a subfolder.
 - `source-root` (optional, default: empty): The repo folder of the documented package, such as `packages/testcontainers_core`. It is passed to `breakdance` as `--source-root`. It is not the same as `path`, which names a folder inside the docs artifact, so do not set one from the other. Leave it empty to omit the flag.
@@ -89,6 +87,7 @@ None
 - **Linux only**: `breakdance` is published for Linux on `x64` and `arm64`. The action fails on macOS and Windows runners, so run it on `ubuntu-latest` or another Linux runner.
 - **Same run only**: The head commit's docs are read from the current workflow run. The docs job must therefore run in the same run as the pull request.
 - **Base docs must exist**: The base commit needs a successful push run of the docs workflow that uploaded its `docs-<sha>` artifact. Without it, the check passes with a warning and compares nothing.
+- **Release commits that skip CI**: A commit marked `[skip ci]` has no docs. A pull request based on such a commit compares nothing until the next push to `master` runs the docs workflow. This is not supported.
 
 ## Useful links
 

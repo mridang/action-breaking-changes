@@ -40,12 +40,26 @@ const LANGUAGES = [
 /** A language that breakdance can compare. */
 type Language = (typeof LANGUAGES)[number];
 
+/** The breakdance language for each repository language that GitHub reports. */
+const REPOSITORY_LANGUAGES = new Map<string, Language>([
+  ['Java', 'java'],
+  ['C#', 'dotnet'],
+  ['PHP', 'php'],
+  ['Python', 'python'],
+  ['Ruby', 'ruby'],
+  ['TypeScript', 'typescript'],
+  ['Go', 'go'],
+  ['Rust', 'rust'],
+  ['Swift', 'swift'],
+  ['Dart', 'dart'],
+]);
+
 /** The parts of the GitHub context that the action reads. */
 export interface ActionContext {
   /** The name of the event that started the workflow run. */
   eventName: string;
   /** The event payload. */
-  payload: { pull_request?: unknown };
+  payload: { pull_request?: unknown; repository?: unknown };
   /** The repository that the workflow run belongs to. */
   repo: { owner: string; repo: string };
 }
@@ -113,22 +127,54 @@ function isLanguage(value: string): value is Language {
 }
 
 /**
- * Reads the 'language' input and checks that breakdance supports it.
- * @returns The language to compare.
- * @throws {Error} If the input is missing or names an unsupported language.
+ * Finds the breakdance language for the repository's main language.
+ * @param repository - The `repository` object of the event payload.
+ * @returns The language, or `undefined` when breakdance has none for it.
  * @example
  * ```ts
- * const language = readLanguage();
+ * const language = detectLanguage({ language: 'TypeScript' }); // 'typescript'
  * ```
  */
-function readLanguage(): Language {
-  const language = getInput('language', { required: true }).trim();
-  if (!isLanguage(language)) {
-    throw new Error(
-      `Unsupported language "${language}". Use one of: ${LANGUAGES.join(', ')}.`,
-    );
+function detectLanguage(repository: unknown): Language | undefined {
+  if (
+    typeof repository !== 'object' ||
+    repository === null ||
+    !('language' in repository) ||
+    typeof repository.language !== 'string'
+  ) {
+    return undefined;
   }
-  return language;
+  return REPOSITORY_LANGUAGES.get(repository.language);
+}
+
+/**
+ * Reads the 'language' input, or detects the language from the repository when
+ * the input is empty.
+ * @param repository - The `repository` object of the event payload.
+ * @returns The language to compare.
+ * @throws {Error} If the input names an unsupported language, or it is empty
+ * and the repository's language cannot be used.
+ * @example
+ * ```ts
+ * const language = readLanguage(context.payload.repository);
+ * ```
+ */
+function readLanguage(repository: unknown): Language {
+  const input = getInput('language').trim();
+  const supported = `Use one of: ${LANGUAGES.join(', ')}.`;
+  if (input === '') {
+    const detected = detectLanguage(repository);
+    if (detected === undefined) {
+      throw new Error(
+        `Could not detect the language of this repository. Set the "language" input. ${supported}`,
+      );
+    }
+    return detected;
+  }
+  if (!isLanguage(input)) {
+    throw new Error(`Unsupported language "${input}". ${supported}`);
+  }
+  return input;
 }
 
 /** The commits a pull request event compares. */
@@ -220,13 +266,13 @@ export async function run(
   steps: ActionSteps = DEFAULT_STEPS,
 ): Promise<void> {
   try {
-    const language = readLanguage();
     if (ghCtx.eventName !== 'pull_request') {
       notice(
         `The event "${ghCtx.eventName}" is not a pull request, so there is nothing to compare.`,
       );
       return;
     }
+    const language = readLanguage(ghCtx.payload.repository);
     const { headSha, baseSha } = readPullRequestShas(
       ghCtx.payload.pull_request,
     );

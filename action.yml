@@ -13,7 +13,9 @@ inputs:
     description: >
       The language the documentation was generated for. One of java,
       dotnet, php, python, ruby, typescript, go, rust, swift or dart.
-    required: true
+      Leave it empty to use the repository's main language on GitHub.
+    required: false
+    default: ''
 
   workflow:
     description: >

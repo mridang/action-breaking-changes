@@ -331,14 +331,6 @@ describe('run', () => {
     expect(downloadDocumentation).not.toHaveBeenCalled();
   });
 
-  test('fails when the language input is missing', async () => {
-    const output = await runAction(withoutInput('language'), buildSteps());
-
-    expect(output).toContain(
-      '::error::Input required and not supplied: language',
-    );
-  });
-
   test('fails when the pull request payload has no commits', async () => {
     const output = await runAction(
       DEFAULT_INPUTS,
@@ -350,4 +342,73 @@ describe('run', () => {
       '::error::The pull request payload has no head or base commit.',
     );
   });
+});
+
+describe('run without a language input', () => {
+  test.each([
+    ['Java', 'java'],
+    ['C#', 'dotnet'],
+    ['PHP', 'php'],
+    ['Python', 'python'],
+    ['Ruby', 'ruby'],
+    ['TypeScript', 'typescript'],
+    ['Go', 'go'],
+    ['Rust', 'rust'],
+    ['Swift', 'swift'],
+    ['Dart', 'dart'],
+  ])('detects a %s repository as %s', async (repositoryLanguage, language) => {
+    const checkBreakingChanges = jest.fn<ActionSteps['checkBreakingChanges']>(
+      async () => 0,
+    );
+
+    await runAction(
+      withoutInput('language'),
+      buildSteps({ checkBreakingChanges }),
+      buildContext('pull_request', {
+        pull_request: PULL_REQUEST,
+        repository: { language: repositoryLanguage },
+      }),
+    );
+
+    expect(checkBreakingChanges).toHaveBeenCalledWith(
+      expect.objectContaining({ language }),
+    );
+  });
+
+  test('prefers the language input over the repository language', async () => {
+    const checkBreakingChanges = jest.fn<ActionSteps['checkBreakingChanges']>(
+      async () => 0,
+    );
+
+    await runAction(
+      { ...DEFAULT_INPUTS, language: 'go' },
+      buildSteps({ checkBreakingChanges }),
+      buildContext('pull_request', {
+        pull_request: PULL_REQUEST,
+        repository: { language: 'TypeScript' },
+      }),
+    );
+
+    expect(checkBreakingChanges).toHaveBeenCalledWith(
+      expect.objectContaining({ language: 'go' }),
+    );
+  });
+
+  test.each([[{ language: 'Kotlin' }], [{ language: null }], [undefined]])(
+    'fails when no language is set and the repository is %j',
+    async (repository) => {
+      const output = await runAction(
+        withoutInput('language'),
+        buildSteps(),
+        buildContext('pull_request', {
+          pull_request: PULL_REQUEST,
+          repository,
+        }),
+      );
+
+      expect(output).toContain(
+        '::error::Could not detect the language of this repository.',
+      );
+    },
+  );
 });
