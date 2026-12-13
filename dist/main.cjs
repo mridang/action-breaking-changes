@@ -190960,7 +190960,7 @@ function breakdanceAssetName(platform, arch) {
  * @throws {Error} If the platform is unsupported or the download fails.
  * @example
  * ```ts
- * const binary = await installBreakdance('1.5.3', '/tmp/work');
+ * const binary = await installBreakdance('1.6.0', '/tmp/work');
  * ```
  */
 async function installBreakdance(version, workDir) {
@@ -191247,7 +191247,7 @@ async function run(ghCtx = createContext(), steps = DEFAULT_STEPS) {
         }
         const subfolder = getInput('path') || '.';
         const sourceRoot = getInput('source-root');
-        const binary = await steps.installBreakdance(getInput('breakdance-version') || '1.5.3', workDir);
+        const binary = await steps.installBreakdance(getInput('breakdance-version') || '1.6.0', workDir);
         const exitCode = await steps.checkBreakingChanges({
             binary,
             language,
