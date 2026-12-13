@@ -299,7 +299,7 @@ export async function run(
     const subfolder = getInput('path') || '.';
     const sourceRoot = getInput('source-root');
     const binary = await steps.installBreakdance(
-      getInput('breakdance-version') || '1.5.3',
+      getInput('breakdance-version') || '1.6.0',
       workDir,
     );
     const exitCode = await steps.checkBreakingChanges({

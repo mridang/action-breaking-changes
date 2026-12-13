@@ -141,7 +141,7 @@ const DEFAULT_INPUTS = {
   'github-token': 'token',
   workflow: 'docs.yml',
   path: '.',
-  'breakdance-version': '1.5.3',
+  'breakdance-version': '1.6.0',
 };
 
 beforeEach(() => {
@@ -245,14 +245,14 @@ describe('run', () => {
     );
 
     await runAction(
-      { ...DEFAULT_INPUTS, 'breakdance-version': '1.6.0' },
+      { ...DEFAULT_INPUTS, 'breakdance-version': '1.5.3' },
       buildSteps({ installBreakdance }),
     );
 
-    expect(installBreakdance).toHaveBeenCalledWith('1.6.0', expect.any(String));
+    expect(installBreakdance).toHaveBeenCalledWith('1.5.3', expect.any(String));
   });
 
-  test('installs breakdance 1.5.3 when no version is set', async () => {
+  test('installs breakdance 1.6.0 when no version is set', async () => {
     const installBreakdance = jest.fn<ActionSteps['installBreakdance']>(
       async () => '/bin/breakdance',
     );
@@ -261,7 +261,7 @@ describe('run', () => {
       buildSteps({ installBreakdance }),
     );
 
-    expect(installBreakdance).toHaveBeenCalledWith('1.5.3', expect.any(String));
+    expect(installBreakdance).toHaveBeenCalledWith('1.6.0', expect.any(String));
   });
 
   test('warns and succeeds when the base commit has no docs', async () => {
