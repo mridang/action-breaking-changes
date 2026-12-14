@@ -5,10 +5,26 @@
 import os from 'node:os';
 import path from 'node:path';
 import { mkdir } from 'node:fs/promises';
-import { getInput, info, notice, setFailed, warning } from '@actions/core';
+import {
+  getInput,
+  info,
+  notice,
+  setFailed,
+  summary,
+  warning,
+} from '@actions/core';
 import { context } from '@actions/github';
 import { downloadDocumentation } from './documentation.js';
-import { checkBreakingChanges, installBreakdance } from './breakdance.js';
+import {
+  checkBreakingChanges,
+  installBreakdance,
+  readFindings,
+} from './breakdance.js';
+import { SummaryFormatter } from './formatter/summary-formatter.js';
+import type { Finding } from './formatter/summary-formatter.js';
+
+/** @public Documented because ActionSteps refers to it. */
+export type { Finding } from './formatter/summary-formatter.js';
 
 /** @public Documented because ActionSteps refers to it. */
 export type { CheckRequest } from './breakdance.js';
@@ -74,6 +90,8 @@ export interface ActionSteps {
   installBreakdance: (version: string, workDir: string) => Promise<string>;
   /** Imports both folders and returns the exit code of `ir check`. */
   checkBreakingChanges: (request: CheckRequest) => Promise<number>;
+  /** Reads the findings that the check wrote. */
+  readFindings: (workDir: string) => Promise<Finding[]>;
 }
 
 /** The steps that the action uses when it runs. */
@@ -81,6 +99,7 @@ const DEFAULT_STEPS: ActionSteps = {
   downloadDocumentation,
   installBreakdance,
   checkBreakingChanges,
+  readFindings,
 };
 
 /**
@@ -249,6 +268,41 @@ function reportOutcome(exitCode: number): void {
 }
 
 /**
+ * Writes the job summary. A failure is only a warning, so it never changes the
+ * outcome of the check.
+ * @param steps - The steps that read the findings.
+ * @param workDir - The folder the check ran in.
+ * @param repository - The repository that the file links point into.
+ * @param sha - The commit that the file links point at.
+ * @returns A promise that resolves once the summary is written or skipped.
+ * @example
+ * ```ts
+ * await writeSummary(steps, workDir, ghCtx.repo, headSha);
+ * ```
+ */
+async function writeSummary(
+  steps: ActionSteps,
+  workDir: string,
+  repository: ActionContext['repo'],
+  sha: string,
+): Promise<void> {
+  try {
+    const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
+    const report = new SummaryFormatter().format(
+      await steps.readFindings(workDir),
+      { repoUrl: `${server}/${repository.owner}/${repository.repo}`, sha },
+    );
+    info('Summary content:');
+    info(report);
+    await summary.addRaw(report).write();
+  } catch (error) {
+    warning(
+      `Could not write the job summary: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+/**
  * Runs the action: compares the docs of a pull request's base and head commits.
  * Events other than `pull_request` are skipped with a notice.
  * @param ghCtx - The GitHub context, defaults to a new context that reads the
@@ -299,7 +353,7 @@ export async function run(
     const subfolder = getInput('path') || '.';
     const sourceRoot = getInput('source-root');
     const binary = await steps.installBreakdance(
-      getInput('breakdance-version') || '1.6.0',
+      getInput('breakdance-version') || '1.7.0',
       workDir,
     );
     const exitCode = await steps.checkBreakingChanges({
@@ -311,6 +365,9 @@ export async function run(
       ...(sourceRoot === '' ? {} : { sourceRoot }),
     });
     reportOutcome(exitCode);
+    if (exitCode === 0 || exitCode === 1) {
+      await writeSummary(steps, workDir, ghCtx.repo, headSha);
+    }
   } catch (error) {
     setFailed(error instanceof Error ? error.message : String(error));
   }

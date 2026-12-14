@@ -10,6 +10,7 @@ import {
   breakdanceAssetName,
   checkBreakingChanges,
   importSnapshot,
+  readFindings,
 } from '../src/breakdance.js';
 import { withTemporaryDir } from './helpers/with-temporary-dir.js';
 
@@ -159,7 +160,7 @@ describe('checkBreakingChanges', () => {
         '--language',
         'typescript',
         '--reporter',
-        'console,github',
+        `console,github,json:${path.join(tmp, 'findings.json')}`,
       ]);
     })());
 
@@ -185,7 +186,7 @@ describe('checkBreakingChanges', () => {
         '--language',
         'typescript',
         '--reporter',
-        'console,github',
+        `console,github,json:${path.join(tmp, 'findings.json')}`,
         '--source-root',
         'packages/testcontainers_core',
       ]);
@@ -236,5 +237,38 @@ describe('checkBreakingChanges', () => {
         }),
       ).rejects.toThrow('breakdance could not import');
       await expect(readFile(logFile, 'utf8')).rejects.toThrow();
+    })());
+});
+
+describe('readFindings', () => {
+  test('reads the findings that ir check wrote', async () =>
+    withTemporaryDir(async ({ tmp }) => {
+      await writeFile(
+        path.join(tmp, 'findings.json'),
+        '[{"message":"m","change":"c"}]',
+      );
+
+      await expect(readFindings(tmp)).resolves.toEqual([
+        { message: 'm', change: 'c' },
+      ]);
+    })());
+
+  test('refuses a file that is not a list of findings', async () =>
+    withTemporaryDir(async ({ tmp }) => {
+      await writeFile(path.join(tmp, 'findings.json'), '{}');
+
+      await expect(readFindings(tmp)).rejects.toThrow('does not hold');
+    })());
+
+  test('refuses findings from a breakdance older than 1.7.0', async () =>
+    withTemporaryDir(async ({ tmp }) => {
+      await writeFile(path.join(tmp, 'findings.json'), '[{"message":"m"}]');
+
+      await expect(readFindings(tmp)).rejects.toThrow('1.7.0');
+    })());
+
+  test('throws when the check wrote no findings', async () =>
+    withTemporaryDir(async ({ tmp }) => {
+      await expect(readFindings(tmp)).rejects.toThrow('findings.json');
     })());
 });

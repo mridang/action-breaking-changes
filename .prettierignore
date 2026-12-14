@@ -29,3 +29,6 @@ node_modules
 *.gif
 *.svg
 
+
+# Test outputs
+test/__outputs__/**

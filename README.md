@@ -6,7 +6,7 @@ A GitHub Action that finds breaking API changes in a pull request. It compares t
 
 - **Language-Aware Comparison**: Supports Java, .NET, PHP, Python, Ruby, TypeScript, Go, Rust, Swift and Dart, with the rules that `breakdance` registers for each language.
 - **No Checkout Needed**: The action reads the documentation from workflow artifacts through the GitHub API, so the pull request does not have to be built or checked out.
-- **Clear Results**: Each breaking change is reported as a GitHub annotation on the file where the API was declared.
+- **Clear Results**: Each breaking change is reported as a GitHub annotation on the file where the API was declared, and the job summary lists every change with why it breaks and a link to the line.
 
 ### Why?
 
@@ -66,7 +66,7 @@ The `breaking-changes` job runs only on pull requests, after the documentation f
 - `workflow` (optional, default: `docs.yml`): The file name of the workflow that uploads the docs. The base commit's documentation is read from its successful push runs of this workflow.
 - `path` (optional, default: `.`): The folder inside the docs artifact to compare. Use it for the `dart` and `swift` layouts, where the docs of one package sit in a subfolder.
 - `source-root` (optional, default: empty): The repo folder of the documented package, such as `packages/testcontainers_core`. It is passed to `breakdance` as `--source-root`. It is not the same as `path`, which names a folder inside the docs artifact, so do not set one from the other. Leave it empty to omit the flag.
-- `breakdance-version` (optional, default: `1.6.0`): The `breakdance` release to install from GitHub, without the leading `v`.
+- `breakdance-version` (optional, default: `1.7.0`): The `breakdance` release to install from GitHub, without the leading `v`.
 - `github-token` (optional, default: `${{ github.token }}`): The token used to list workflow runs and download the base commit's artifacts. It needs `actions: read`.
 
 ## Outputs
