@@ -13,7 +13,7 @@ import {
   summary,
   warning,
 } from '@actions/core';
-import { context } from '@actions/github';
+import { context, getOctokit } from '@actions/github';
 import { downloadDocumentation } from './documentation.js';
 import {
   checkBreakingChanges,
@@ -92,6 +92,25 @@ export interface ActionSteps {
   checkBreakingChanges: (request: CheckRequest) => Promise<number>;
   /** Reads the findings that the check wrote. Left out, the file is read. */
   readFindings?: (workDir: string) => Promise<Finding[]>;
+  /**
+   * Lists the files in the repository at a commit. Left out, the GitHub git
+   * tree is read.
+   */
+  listFiles?: (
+    request: FileListRequest,
+  ) => Promise<ReadonlySet<string> | undefined>;
+}
+
+/** The repository and commit whose files are listed. */
+export interface FileListRequest {
+  /** The token that reads the repository. */
+  token: string;
+  /** The owner of the repository. */
+  owner: string;
+  /** The name of the repository. */
+  repo: string;
+  /** The commit whose tree is read. */
+  sha: string;
 }
 
 /** The steps that the action uses when it runs. */
@@ -100,7 +119,61 @@ const DEFAULT_STEPS: ActionSteps = {
   installBreakdance,
   checkBreakingChanges,
   readFindings,
+  listFiles: listRepositoryFiles,
 };
+
+/**
+ * Reads the paths of the files in a git tree response. A truncated tree is not
+ * complete, so it gives no set.
+ * @param tree - The response of the git tree API.
+ * @returns The paths of the files, or `undefined` when the tree is truncated.
+ * @example
+ * ```ts
+ * const files = filesFromTree({ truncated: false, tree: [{ path: 'a.ts', type: 'blob' }] });
+ * ```
+ */
+export function filesFromTree(tree: {
+  truncated: boolean;
+  tree: { path?: string; type?: string }[];
+}): ReadonlySet<string> | undefined {
+  if (tree.truncated) {
+    return undefined;
+  }
+  return new Set(
+    tree.tree.flatMap((entry) =>
+      entry.type === 'blob' && entry.path !== undefined ? [entry.path] : [],
+    ),
+  );
+}
+
+/**
+ * Lists the files at a commit with the GitHub git tree API. A failed call gives
+ * no set, so the summary keeps every link.
+ * @param request - The token, the repository and the commit.
+ * @returns The paths of the files, or `undefined` when they cannot be listed.
+ * @example
+ * ```ts
+ * const files = await listRepositoryFiles({ token, owner, repo, sha: headSha });
+ * ```
+ */
+export async function listRepositoryFiles(
+  request: FileListRequest,
+): Promise<ReadonlySet<string> | undefined> {
+  try {
+    const { data } = await getOctokit(request.token).rest.git.getTree({
+      owner: request.owner,
+      repo: request.repo,
+      tree_sha: request.sha,
+      recursive: 'true',
+    });
+    return filesFromTree(data);
+  } catch (error) {
+    info(
+      `Could not list the files at ${request.sha}, so every link is kept: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return undefined;
+  }
+}
 
 /**
  * Tells whether a value is an instance of the GitHub context class.
@@ -274,10 +347,11 @@ function reportOutcome(exitCode: number): void {
  * @param workDir - The folder the check ran in.
  * @param repository - The repository that the file links point into.
  * @param sha - The commit that the file links point at.
+ * @param token - The token that reads the repository's files.
  * @returns A promise that resolves once the summary is written or skipped.
  * @example
  * ```ts
- * await writeSummary(steps, workDir, ghCtx.repo, headSha);
+ * await writeSummary(steps, workDir, ghCtx.repo, headSha, token);
  * ```
  */
 async function writeSummary(
@@ -285,12 +359,23 @@ async function writeSummary(
   workDir: string,
   repository: ActionContext['repo'],
   sha: string,
+  token: string,
 ): Promise<void> {
   try {
     const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
+    const files = await (steps.listFiles ?? listRepositoryFiles)({
+      token,
+      owner: repository.owner,
+      repo: repository.repo,
+      sha,
+    });
     const report = new SummaryFormatter().format(
       await (steps.readFindings ?? readFindings)(workDir),
-      { repoUrl: `${server}/${repository.owner}/${repository.repo}`, sha },
+      {
+        repoUrl: `${server}/${repository.owner}/${repository.repo}`,
+        sha,
+        ...(files === undefined ? {} : { files }),
+      },
     );
     info('Summary content:');
     info(report);
@@ -335,8 +420,9 @@ export async function run(
       'breaking-changes',
     );
     await mkdir(workDir, { recursive: true });
+    const token = getInput('github-token', { required: true });
     const documentation = await steps.downloadDocumentation({
-      token: getInput('github-token', { required: true }),
+      token,
       owner: ghCtx.repo.owner,
       repo: ghCtx.repo.repo,
       workflow: getInput('workflow') || 'docs.yml',
@@ -366,7 +452,7 @@ export async function run(
     });
     reportOutcome(exitCode);
     if (exitCode === 0 || exitCode === 1) {
-      await writeSummary(steps, workDir, ghCtx.repo, headSha);
+      await writeSummary(steps, workDir, ghCtx.repo, headSha, token);
     }
   } catch (error) {
     setFailed(error instanceof Error ? error.message : String(error));

@@ -17,10 +17,11 @@ import {
   test,
 } from '@jest/globals';
 // noinspection ES6PreferShortImport
-import { run } from '../src/index.js';
+import { filesFromTree, run } from '../src/index.js';
 import { withEnvVariables } from './helpers/with-env-variables.js';
 import { withTemporaryDir } from './helpers/with-temporary-dir.js';
 import type { ActionContext, ActionSteps } from '../src/index.js';
+import type { Finding } from '../src/formatter/summary-formatter.js';
 
 /** The head and base commits of the pull request in every test. */
 const PULL_REQUEST = {
@@ -92,6 +93,9 @@ function buildSteps(overrides: Partial<ActionSteps> = {}): ActionSteps {
       async () => 0,
     ),
     readFindings: jest.fn<ActionSteps['readFindings']>(async () => []),
+    listFiles: jest.fn<NonNullable<ActionSteps['listFiles']>>(
+      async () => undefined,
+    ),
     ...overrides,
   };
 }
@@ -142,6 +146,28 @@ async function runAction(
     stdoutSpy.mockRestore();
   }
   return chunks.join('');
+}
+
+/**
+ * Builds a finding in the head commit's source, at line 3.
+ * @param file - The file that declares the symbol.
+ * @returns The finding.
+ * @example
+ * ```ts
+ * const finding = summaryFinding('src/index.ts');
+ * ```
+ */
+function summaryFinding(file: string): Finding {
+  return {
+    severity: 'breaking',
+    change: 'declaration.removed',
+    modifier: null,
+    namespace: 'octo',
+    symbol: 'octo.f',
+    file,
+    line: 3,
+    message: 'The function f was removed.',
+  };
 }
 
 /** The inputs that every test starts from. */
@@ -404,6 +430,54 @@ describe('run', () => {
   });
 });
 
+describe('run with the files at the head commit', () => {
+  test('links only the files that exist at the head commit', async () => {
+    await runAction(
+      DEFAULT_INPUTS,
+      buildSteps({
+        readFindings: async () => [
+          summaryFinding('src/here.ts'),
+          summaryFinding('src/generated.ts'),
+        ],
+        listFiles: async () => new Set(['src/here.ts']),
+      }),
+    );
+
+    const summary = readFileSync(summaryFile, 'utf8');
+    expect(summary).toContain('/blob/headsha/src/here.ts#L3');
+    expect(summary).not.toContain('src/generated.ts');
+  });
+
+  test('keeps every link when the files at the head commit cannot be listed', async () => {
+    await runAction(
+      DEFAULT_INPUTS,
+      buildSteps({
+        readFindings: async () => [summaryFinding('src/generated.ts')],
+        listFiles: async () => undefined,
+      }),
+    );
+
+    expect(readFileSync(summaryFile, 'utf8')).toContain(
+      '/blob/headsha/src/generated.ts#L3',
+    );
+  });
+
+  test('lists the files at the head commit with the action token', async () => {
+    const listFiles = jest.fn<NonNullable<ActionSteps['listFiles']>>(
+      async () => undefined,
+    );
+
+    await runAction(DEFAULT_INPUTS, buildSteps({ listFiles }));
+
+    expect(listFiles).toHaveBeenCalledWith({
+      token: 'token',
+      owner: 'octo',
+      repo: 'action',
+      sha: 'headsha',
+    });
+  });
+});
+
 describe('run without a language input', () => {
   test.each([
     ['Java', 'java'],
@@ -471,4 +545,27 @@ describe('run without a language input', () => {
       );
     },
   );
+});
+
+describe('filesFromTree', () => {
+  test('lists the blobs of the tree and leaves out its folders', () => {
+    expect(
+      filesFromTree({
+        truncated: false,
+        tree: [
+          { path: 'src', type: 'tree' },
+          { path: 'src/index.ts', type: 'blob' },
+        ],
+      }),
+    ).toEqual(new Set(['src/index.ts']));
+  });
+
+  test('gives no list when the tree is truncated', () => {
+    expect(
+      filesFromTree({
+        truncated: true,
+        tree: [{ path: 'src/index.ts', type: 'blob' }],
+      }),
+    ).toBeUndefined();
+  });
 });

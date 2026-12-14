@@ -146,4 +146,89 @@ describe('breaking change summary formatter', () => {
     expect(Buffer.byteLength(report)).toBeLessThanOrEqual(1_048_576);
     expect(report).toContain('has been trimmed');
   });
+
+  test('collapses more than three removed supertypes of one parent into one row', () => {
+    const report = format(
+      ['A', 'B', 'C', 'D'].map((name) =>
+        finding({
+          change: 'parent.removed',
+          symbol: `p.${name}`,
+          before: 'p.Base',
+          message: 'x',
+        }),
+      ),
+    );
+
+    expect(report.match(/^\| Parent removed/gmu)).toHaveLength(1);
+    expect(report).toContain(
+      '| Parent removed: [`A`](https://example.com/repo/blob/abc123/src/client.ts#L12), [`B`](https://example.com/repo/blob/abc123/src/client.ts#L12), [`C`](https://example.com/repo/blob/abc123/src/client.ts#L12) and 1 more |',
+    );
+    expect(report).toContain(
+      '| 4 types no longer extend or implement `Base`. Code that uses them that way fails. |',
+    );
+  });
+
+  test('keeps three removed supertypes of one parent as three rows', () => {
+    const report = format(
+      ['A', 'B', 'C'].map((name) =>
+        finding({
+          change: 'parent.removed',
+          symbol: `p.${name}`,
+          before: 'Base',
+        }),
+      ),
+    );
+
+    expect(report).not.toContain('types no longer extend');
+    expect(report.match(/^\| Parent removed: /gmu)).toHaveLength(3);
+  });
+
+  test('does not collapse removed supertypes of different parents', () => {
+    const report = format(
+      ['A', 'B', 'C', 'D'].map((name, index) =>
+        finding({
+          change: 'parent.removed',
+          symbol: `p.${name}`,
+          before: index < 2 ? 'Base' : 'Other',
+        }),
+      ),
+    );
+
+    expect(report).not.toContain('types no longer extend');
+  });
+
+  test('names the parent by its short name when it is qualified', () => {
+    const report = format(
+      ['A', 'B', 'C', 'D'].map((name) =>
+        finding({
+          change: 'parent.removed',
+          symbol: `p.${name}`,
+          before: String.raw`Acme\Http\Base`,
+        }),
+      ),
+    );
+
+    expect(report).toContain('implement `Base`. Code');
+  });
+
+  test('renders a symbol whose file is not in the repository as plain code', () => {
+    const report = new SummaryFormatter().format([finding()], {
+      ...OPTIONS,
+      files: new Set(['src/other.ts']),
+    });
+
+    expect(report).toContain('| Removed: `f` | ');
+    expect(report).not.toContain('](');
+  });
+
+  test('links a symbol whose file is in the repository', () => {
+    const report = new SummaryFormatter().format([finding()], {
+      ...OPTIONS,
+      files: new Set(['src/client.ts']),
+    });
+
+    expect(report).toContain(
+      '[`f`](https://example.com/repo/blob/abc123/src/client.ts#L12)',
+    );
+  });
 });
