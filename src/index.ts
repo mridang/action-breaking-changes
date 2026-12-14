@@ -27,6 +27,7 @@ import type { Finding } from './formatter/summary-formatter.js';
 
 /** @public Documented because ActionSteps refers to it. */
 export type { CheckRequest } from './breakdance.js';
+export type { Finding } from './formatter/summary-formatter.js';
 /** @public Documented because ActionSteps refers to them. */
 export type {
   DocumentationRequest,
@@ -71,6 +72,8 @@ const REPOSITORY_LANGUAGES = new Map<string, Language>([
 
 /** The parts of the GitHub context that the action reads. */
 export interface ActionContext {
+  /** Who started the run. */
+  actor: string;
   /** The name of the event that started the workflow run. */
   eventName: string;
   /** The event payload. */
