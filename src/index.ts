@@ -24,7 +24,6 @@ import { SummaryFormatter } from './formatter/summary-formatter.js';
 import type { Finding } from './formatter/summary-formatter.js';
 
 /** @public Documented because ActionSteps refers to it. */
-export type { Finding } from './formatter/summary-formatter.js';
 
 /** @public Documented because ActionSteps refers to it. */
 export type { CheckRequest } from './breakdance.js';
@@ -91,7 +90,7 @@ export interface ActionSteps {
   /** Imports both folders and returns the exit code of `ir check`. */
   checkBreakingChanges: (request: CheckRequest) => Promise<number>;
   /** Reads the findings that the check wrote. Left out, the file is read. */
-  readFindings?: (workDir: string) => Promise<Finding[]>;
+  readFindings: (workDir: string) => Promise<Finding[]>;
 }
 
 /** The steps that the action uses when it runs. */
