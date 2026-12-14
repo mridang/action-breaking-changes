@@ -2,10 +2,11 @@
  * @file Installs the breakdance binary from its GitHub release and runs its IR
  * import and check commands over two folders of documentation.
  */
-import { chmod, mkdir } from 'node:fs/promises';
+import { chmod, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { exec, getExecOutput } from '@actions/exec';
 import { downloadTool } from '@actions/tool-cache';
+import type { Finding } from './formatter/summary-formatter.js';
 
 /** The release asset suffix for each supported Linux CPU architecture. */
 const ARCHITECTURES = new Map([
@@ -18,6 +19,9 @@ const SNAPSHOT_PATTERN = /^snapshot (\d+)$/mu;
 
 /** The file mode that makes the downloaded binary executable. */
 const EXECUTABLE_MODE = 0o755;
+
+/** The file that `ir check` writes its findings to, inside the work folder. */
+const FINDINGS_FILE = 'findings.json';
 
 /** The inputs that locate the two folders and the database files. */
 export interface CheckRequest {
@@ -74,7 +78,7 @@ export function breakdanceAssetName(platform: string, arch: string): string {
  * @throws {Error} If the platform is unsupported or the download fails.
  * @example
  * ```ts
- * const binary = await installBreakdance('1.6.0', '/tmp/work');
+ * const binary = await installBreakdance('1.7.0', '/tmp/work');
  * ```
  */
 export async function installBreakdance(
@@ -167,11 +171,55 @@ export async function checkBreakingChanges(
       '--language',
       request.language,
       '--reporter',
-      'console,github',
+      `console,github,json:${path.join(request.workDir, FINDINGS_FILE)}`,
       ...(request.sourceRoot === undefined
         ? []
         : ['--source-root', request.sourceRoot]),
     ],
     { ignoreReturnCode: true },
   );
+}
+
+/**
+ * Tells whether a value is the list that the `json` reporter writes.
+ * @param value - The parsed file.
+ * @returns True when the value is a list of findings.
+ * @example
+ * ```ts
+ * const ok = isFindings([]); // true
+ * ```
+ */
+function isFindings(value: unknown): value is Finding[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item: unknown) =>
+        typeof item === 'object' &&
+        item !== null &&
+        'message' in item &&
+        'change' in item,
+    )
+  );
+}
+
+/**
+ * Reads the findings that `ir check` wrote.
+ * @param workDir - The folder the check ran in.
+ * @returns The findings, in the order breakdance found them.
+ * @throws {Error} If the check wrote no findings file.
+ * @example
+ * ```ts
+ * const findings = await readFindings('/tmp/work');
+ * ```
+ */
+export async function readFindings(workDir: string): Promise<Finding[]> {
+  const findings: unknown = JSON.parse(
+    await readFile(path.join(workDir, FINDINGS_FILE), 'utf8'),
+  );
+  if (!isFindings(findings)) {
+    throw new TypeError(
+      `${FINDINGS_FILE} does not hold a list of findings from breakdance 1.7.0 or later.`,
+    );
+  }
+  return findings;
 }

@@ -28649,7 +28649,7 @@ function requireUndici$1 () {
 var undiciExports$1 = requireUndici$1();
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-var __awaiter$i = (undefined && undefined.__awaiter) || function (thisArg, _arguments, P, generator) {
+var __awaiter$j = (undefined && undefined.__awaiter) || function (thisArg, _arguments, P, generator) {
     function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
     return new (P || (P = Promise))(function (resolve, reject) {
         function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
@@ -28725,8 +28725,8 @@ class HttpClientResponse {
         this.message = message;
     }
     readBody() {
-        return __awaiter$i(this, void 0, void 0, function* () {
-            return new Promise((resolve) => __awaiter$i(this, void 0, void 0, function* () {
+        return __awaiter$j(this, void 0, void 0, function* () {
+            return new Promise((resolve) => __awaiter$j(this, void 0, void 0, function* () {
                 let output = Buffer.alloc(0);
                 this.message.on('data', (chunk) => {
                     output = Buffer.concat([output, chunk]);
@@ -28738,8 +28738,8 @@ class HttpClientResponse {
         });
     }
     readBodyBuffer() {
-        return __awaiter$i(this, void 0, void 0, function* () {
-            return new Promise((resolve) => __awaiter$i(this, void 0, void 0, function* () {
+        return __awaiter$j(this, void 0, void 0, function* () {
+            return new Promise((resolve) => __awaiter$j(this, void 0, void 0, function* () {
                 const chunks = [];
                 this.message.on('data', (chunk) => {
                     chunks.push(chunk);
@@ -28790,42 +28790,42 @@ class HttpClient {
         }
     }
     options(requestUrl, additionalHeaders) {
-        return __awaiter$i(this, void 0, void 0, function* () {
+        return __awaiter$j(this, void 0, void 0, function* () {
             return this.request('OPTIONS', requestUrl, null, additionalHeaders || {});
         });
     }
     get(requestUrl, additionalHeaders) {
-        return __awaiter$i(this, void 0, void 0, function* () {
+        return __awaiter$j(this, void 0, void 0, function* () {
             return this.request('GET', requestUrl, null, additionalHeaders || {});
         });
     }
     del(requestUrl, additionalHeaders) {
-        return __awaiter$i(this, void 0, void 0, function* () {
+        return __awaiter$j(this, void 0, void 0, function* () {
             return this.request('DELETE', requestUrl, null, additionalHeaders || {});
         });
     }
     post(requestUrl, data, additionalHeaders) {
-        return __awaiter$i(this, void 0, void 0, function* () {
+        return __awaiter$j(this, void 0, void 0, function* () {
             return this.request('POST', requestUrl, data, additionalHeaders || {});
         });
     }
     patch(requestUrl, data, additionalHeaders) {
-        return __awaiter$i(this, void 0, void 0, function* () {
+        return __awaiter$j(this, void 0, void 0, function* () {
             return this.request('PATCH', requestUrl, data, additionalHeaders || {});
         });
     }
     put(requestUrl, data, additionalHeaders) {
-        return __awaiter$i(this, void 0, void 0, function* () {
+        return __awaiter$j(this, void 0, void 0, function* () {
             return this.request('PUT', requestUrl, data, additionalHeaders || {});
         });
     }
     head(requestUrl, additionalHeaders) {
-        return __awaiter$i(this, void 0, void 0, function* () {
+        return __awaiter$j(this, void 0, void 0, function* () {
             return this.request('HEAD', requestUrl, null, additionalHeaders || {});
         });
     }
     sendStream(verb, requestUrl, stream, additionalHeaders) {
-        return __awaiter$i(this, void 0, void 0, function* () {
+        return __awaiter$j(this, void 0, void 0, function* () {
             return this.request(verb, requestUrl, stream, additionalHeaders);
         });
     }
@@ -28834,14 +28834,14 @@ class HttpClient {
      * Be aware that not found returns a null.  Other errors (4xx, 5xx) reject the promise
      */
     getJson(requestUrl_1) {
-        return __awaiter$i(this, arguments, void 0, function* (requestUrl, additionalHeaders = {}) {
+        return __awaiter$j(this, arguments, void 0, function* (requestUrl, additionalHeaders = {}) {
             additionalHeaders[Headers.Accept] = this._getExistingOrDefaultHeader(additionalHeaders, Headers.Accept, MediaTypes.ApplicationJson);
             const res = yield this.get(requestUrl, additionalHeaders);
             return this._processResponse(res, this.requestOptions);
         });
     }
     postJson(requestUrl_1, obj_1) {
-        return __awaiter$i(this, arguments, void 0, function* (requestUrl, obj, additionalHeaders = {}) {
+        return __awaiter$j(this, arguments, void 0, function* (requestUrl, obj, additionalHeaders = {}) {
             const data = JSON.stringify(obj, null, 2);
             additionalHeaders[Headers.Accept] = this._getExistingOrDefaultHeader(additionalHeaders, Headers.Accept, MediaTypes.ApplicationJson);
             additionalHeaders[Headers.ContentType] =
@@ -28851,7 +28851,7 @@ class HttpClient {
         });
     }
     putJson(requestUrl_1, obj_1) {
-        return __awaiter$i(this, arguments, void 0, function* (requestUrl, obj, additionalHeaders = {}) {
+        return __awaiter$j(this, arguments, void 0, function* (requestUrl, obj, additionalHeaders = {}) {
             const data = JSON.stringify(obj, null, 2);
             additionalHeaders[Headers.Accept] = this._getExistingOrDefaultHeader(additionalHeaders, Headers.Accept, MediaTypes.ApplicationJson);
             additionalHeaders[Headers.ContentType] =
@@ -28861,7 +28861,7 @@ class HttpClient {
         });
     }
     patchJson(requestUrl_1, obj_1) {
-        return __awaiter$i(this, arguments, void 0, function* (requestUrl, obj, additionalHeaders = {}) {
+        return __awaiter$j(this, arguments, void 0, function* (requestUrl, obj, additionalHeaders = {}) {
             const data = JSON.stringify(obj, null, 2);
             additionalHeaders[Headers.Accept] = this._getExistingOrDefaultHeader(additionalHeaders, Headers.Accept, MediaTypes.ApplicationJson);
             additionalHeaders[Headers.ContentType] =
@@ -28876,7 +28876,7 @@ class HttpClient {
      * Prefer get, del, post and patch
      */
     request(verb, requestUrl, data, headers) {
-        return __awaiter$i(this, void 0, void 0, function* () {
+        return __awaiter$j(this, void 0, void 0, function* () {
             if (this._disposed) {
                 throw new Error('Client has already been disposed.');
             }
@@ -28972,7 +28972,7 @@ class HttpClient {
      * @param data
      */
     requestRaw(info, data) {
-        return __awaiter$i(this, void 0, void 0, function* () {
+        return __awaiter$j(this, void 0, void 0, function* () {
             return new Promise((resolve, reject) => {
                 function callbackForResult(err, res) {
                     if (err) {
@@ -29253,15 +29253,15 @@ class HttpClient {
         return baseUserAgent;
     }
     _performExponentialBackoff(retryNumber) {
-        return __awaiter$i(this, void 0, void 0, function* () {
+        return __awaiter$j(this, void 0, void 0, function* () {
             retryNumber = Math.min(ExponentialBackoffCeiling, retryNumber);
             const ms = ExponentialBackoffTimeSlice * Math.pow(2, retryNumber);
             return new Promise(resolve => setTimeout(() => resolve(), ms));
         });
     }
     _processResponse(res, options) {
-        return __awaiter$i(this, void 0, void 0, function* () {
-            return new Promise((resolve, reject) => __awaiter$i(this, void 0, void 0, function* () {
+        return __awaiter$j(this, void 0, void 0, function* () {
+            return new Promise((resolve, reject) => __awaiter$j(this, void 0, void 0, function* () {
                 const statusCode = res.message.statusCode || 0;
                 const response = {
                     statusCode,
@@ -29327,7 +29327,7 @@ class HttpClient {
 }
 const lowercaseKeys$1 = (obj) => Object.keys(obj).reduce((c, k) => ((c[k.toLowerCase()] = obj[k]), c), {});
 
-var __awaiter$h = (undefined && undefined.__awaiter) || function (thisArg, _arguments, P, generator) {
+var __awaiter$i = (undefined && undefined.__awaiter) || function (thisArg, _arguments, P, generator) {
     function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
     return new (P || (P = Promise))(function (resolve, reject) {
         function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
@@ -29353,7 +29353,7 @@ class BearerCredentialHandler {
         return false;
     }
     handleAuthentication() {
-        return __awaiter$h(this, void 0, void 0, function* () {
+        return __awaiter$i(this, void 0, void 0, function* () {
             throw new Error('not implemented');
         });
     }
@@ -29369,7 +29369,7 @@ class BearerCredentialHandler {
     });
 };
 
-(undefined && undefined.__awaiter) || function (thisArg, _arguments, P, generator) {
+var __awaiter$h = (undefined && undefined.__awaiter) || function (thisArg, _arguments, P, generator) {
     function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
     return new (P || (P = Promise))(function (resolve, reject) {
         function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
@@ -29379,6 +29379,268 @@ class BearerCredentialHandler {
     });
 };
 const { access: access$1, appendFile, writeFile } = fs.promises;
+const SUMMARY_ENV_VAR = 'GITHUB_STEP_SUMMARY';
+class Summary {
+    constructor() {
+        this._buffer = '';
+    }
+    /**
+     * Finds the summary file path from the environment, rejects if env var is not found or file does not exist
+     * Also checks r/w permissions.
+     *
+     * @returns step summary file path
+     */
+    filePath() {
+        return __awaiter$h(this, void 0, void 0, function* () {
+            if (this._filePath) {
+                return this._filePath;
+            }
+            const pathFromEnv = process.env[SUMMARY_ENV_VAR];
+            if (!pathFromEnv) {
+                throw new Error(`Unable to find environment variable for $${SUMMARY_ENV_VAR}. Check if your runtime environment supports job summaries.`);
+            }
+            try {
+                yield access$1(pathFromEnv, fs.constants.R_OK | fs.constants.W_OK);
+            }
+            catch (_a) {
+                throw new Error(`Unable to access summary file: '${pathFromEnv}'. Check if the file has correct read/write permissions.`);
+            }
+            this._filePath = pathFromEnv;
+            return this._filePath;
+        });
+    }
+    /**
+     * Wraps content in an HTML tag, adding any HTML attributes
+     *
+     * @param {string} tag HTML tag to wrap
+     * @param {string | null} content content within the tag
+     * @param {[attribute: string]: string} attrs key-value list of HTML attributes to add
+     *
+     * @returns {string} content wrapped in HTML element
+     */
+    wrap(tag, content, attrs = {}) {
+        const htmlAttrs = Object.entries(attrs)
+            .map(([key, value]) => ` ${key}="${value}"`)
+            .join('');
+        if (!content) {
+            return `<${tag}${htmlAttrs}>`;
+        }
+        return `<${tag}${htmlAttrs}>${content}</${tag}>`;
+    }
+    /**
+     * Writes text in the buffer to the summary buffer file and empties buffer. Will append by default.
+     *
+     * @param {SummaryWriteOptions} [options] (optional) options for write operation
+     *
+     * @returns {Promise<Summary>} summary instance
+     */
+    write(options) {
+        return __awaiter$h(this, void 0, void 0, function* () {
+            const overwrite = !!(options === null || options === void 0 ? void 0 : options.overwrite);
+            const filePath = yield this.filePath();
+            const writeFunc = overwrite ? writeFile : appendFile;
+            yield writeFunc(filePath, this._buffer, { encoding: 'utf8' });
+            return this.emptyBuffer();
+        });
+    }
+    /**
+     * Clears the summary buffer and wipes the summary file
+     *
+     * @returns {Summary} summary instance
+     */
+    clear() {
+        return __awaiter$h(this, void 0, void 0, function* () {
+            return this.emptyBuffer().write({ overwrite: true });
+        });
+    }
+    /**
+     * Returns the current summary buffer as a string
+     *
+     * @returns {string} string of summary buffer
+     */
+    stringify() {
+        return this._buffer;
+    }
+    /**
+     * If the summary buffer is empty
+     *
+     * @returns {boolen} true if the buffer is empty
+     */
+    isEmptyBuffer() {
+        return this._buffer.length === 0;
+    }
+    /**
+     * Resets the summary buffer without writing to summary file
+     *
+     * @returns {Summary} summary instance
+     */
+    emptyBuffer() {
+        this._buffer = '';
+        return this;
+    }
+    /**
+     * Adds raw text to the summary buffer
+     *
+     * @param {string} text content to add
+     * @param {boolean} [addEOL=false] (optional) append an EOL to the raw text (default: false)
+     *
+     * @returns {Summary} summary instance
+     */
+    addRaw(text, addEOL = false) {
+        this._buffer += text;
+        return addEOL ? this.addEOL() : this;
+    }
+    /**
+     * Adds the operating system-specific end-of-line marker to the buffer
+     *
+     * @returns {Summary} summary instance
+     */
+    addEOL() {
+        return this.addRaw(os.EOL);
+    }
+    /**
+     * Adds an HTML codeblock to the summary buffer
+     *
+     * @param {string} code content to render within fenced code block
+     * @param {string} lang (optional) language to syntax highlight code
+     *
+     * @returns {Summary} summary instance
+     */
+    addCodeBlock(code, lang) {
+        const attrs = Object.assign({}, (lang && { lang }));
+        const element = this.wrap('pre', this.wrap('code', code), attrs);
+        return this.addRaw(element).addEOL();
+    }
+    /**
+     * Adds an HTML list to the summary buffer
+     *
+     * @param {string[]} items list of items to render
+     * @param {boolean} [ordered=false] (optional) if the rendered list should be ordered or not (default: false)
+     *
+     * @returns {Summary} summary instance
+     */
+    addList(items, ordered = false) {
+        const tag = ordered ? 'ol' : 'ul';
+        const listItems = items.map(item => this.wrap('li', item)).join('');
+        const element = this.wrap(tag, listItems);
+        return this.addRaw(element).addEOL();
+    }
+    /**
+     * Adds an HTML table to the summary buffer
+     *
+     * @param {SummaryTableCell[]} rows table rows
+     *
+     * @returns {Summary} summary instance
+     */
+    addTable(rows) {
+        const tableBody = rows
+            .map(row => {
+            const cells = row
+                .map(cell => {
+                if (typeof cell === 'string') {
+                    return this.wrap('td', cell);
+                }
+                const { header, data, colspan, rowspan } = cell;
+                const tag = header ? 'th' : 'td';
+                const attrs = Object.assign(Object.assign({}, (colspan && { colspan })), (rowspan && { rowspan }));
+                return this.wrap(tag, data, attrs);
+            })
+                .join('');
+            return this.wrap('tr', cells);
+        })
+            .join('');
+        const element = this.wrap('table', tableBody);
+        return this.addRaw(element).addEOL();
+    }
+    /**
+     * Adds a collapsable HTML details element to the summary buffer
+     *
+     * @param {string} label text for the closed state
+     * @param {string} content collapsable content
+     *
+     * @returns {Summary} summary instance
+     */
+    addDetails(label, content) {
+        const element = this.wrap('details', this.wrap('summary', label) + content);
+        return this.addRaw(element).addEOL();
+    }
+    /**
+     * Adds an HTML image tag to the summary buffer
+     *
+     * @param {string} src path to the image you to embed
+     * @param {string} alt text description of the image
+     * @param {SummaryImageOptions} options (optional) addition image attributes
+     *
+     * @returns {Summary} summary instance
+     */
+    addImage(src, alt, options) {
+        const { width, height } = options || {};
+        const attrs = Object.assign(Object.assign({}, (width && { width })), (height && { height }));
+        const element = this.wrap('img', null, Object.assign({ src, alt }, attrs));
+        return this.addRaw(element).addEOL();
+    }
+    /**
+     * Adds an HTML section heading element
+     *
+     * @param {string} text heading text
+     * @param {number | string} [level=1] (optional) the heading level, default: 1
+     *
+     * @returns {Summary} summary instance
+     */
+    addHeading(text, level) {
+        const tag = `h${level}`;
+        const allowedTag = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(tag)
+            ? tag
+            : 'h1';
+        const element = this.wrap(allowedTag, text);
+        return this.addRaw(element).addEOL();
+    }
+    /**
+     * Adds an HTML thematic break (<hr>) to the summary buffer
+     *
+     * @returns {Summary} summary instance
+     */
+    addSeparator() {
+        const element = this.wrap('hr', null);
+        return this.addRaw(element).addEOL();
+    }
+    /**
+     * Adds an HTML line break (<br>) to the summary buffer
+     *
+     * @returns {Summary} summary instance
+     */
+    addBreak() {
+        const element = this.wrap('br', null);
+        return this.addRaw(element).addEOL();
+    }
+    /**
+     * Adds an HTML blockquote to the summary buffer
+     *
+     * @param {string} text quote text
+     * @param {string} cite (optional) citation url
+     *
+     * @returns {Summary} summary instance
+     */
+    addQuote(text, cite) {
+        const attrs = Object.assign({}, (cite && { cite }));
+        const element = this.wrap('blockquote', text, attrs);
+        return this.addRaw(element).addEOL();
+    }
+    /**
+     * Adds an HTML anchor tag to the summary buffer
+     *
+     * @param {string} text link text/content
+     * @param {string} href hyperlink
+     *
+     * @returns {Summary} summary instance
+     */
+    addLink(text, href) {
+        const element = this.wrap('a', text, { href });
+        return this.addRaw(element).addEOL();
+    }
+}
+const _summary = new Summary();
+const summary = _summary;
 
 (undefined && undefined.__awaiter) || function (thisArg, _arguments, P, generator) {
     function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
@@ -190929,6 +191191,8 @@ const ARCHITECTURES = new Map([
 const SNAPSHOT_PATTERN = /^snapshot (\d+)$/mu;
 /** The file mode that makes the downloaded binary executable. */
 const EXECUTABLE_MODE = 0o755;
+/** The file that `ir check` writes its findings to, inside the work folder. */
+const FINDINGS_FILE = 'findings.json';
 /**
  * Builds the release asset name for the runner's platform.
  * @param platform - The operating system name as Node reports it.
@@ -190960,7 +191224,7 @@ function breakdanceAssetName(platform, arch) {
  * @throws {Error} If the platform is unsupported or the download fails.
  * @example
  * ```ts
- * const binary = await installBreakdance('1.6.0', '/tmp/work');
+ * const binary = await installBreakdance('1.7.0', '/tmp/work');
  * ```
  */
 async function installBreakdance(version, workDir) {
@@ -191023,11 +191287,172 @@ async function checkBreakingChanges(request) {
         '--language',
         request.language,
         '--reporter',
-        'console,github',
+        `console,github,json:${path$2.join(request.workDir, FINDINGS_FILE)}`,
         ...(request.sourceRoot === undefined
             ? []
             : ['--source-root', request.sourceRoot]),
     ], { ignoreReturnCode: true });
+}
+/**
+ * Tells whether a value is the list that the `json` reporter writes.
+ * @param value - The parsed file.
+ * @returns True when the value is a list of findings.
+ * @example
+ * ```ts
+ * const ok = isFindings([]); // true
+ * ```
+ */
+function isFindings(value) {
+    return (Array.isArray(value) &&
+        value.every((item) => typeof item === 'object' &&
+            item !== null &&
+            'message' in item &&
+            'change' in item));
+}
+/**
+ * Reads the findings that `ir check` wrote.
+ * @param workDir - The folder the check ran in.
+ * @returns The findings, in the order breakdance found them.
+ * @throws {Error} If the check wrote no findings file.
+ * @example
+ * ```ts
+ * const findings = await readFindings('/tmp/work');
+ * ```
+ */
+async function readFindings(workDir) {
+    const findings = JSON.parse(await promises$4.readFile(path$2.join(workDir, FINDINGS_FILE), 'utf8'));
+    if (!isFindings(findings)) {
+        throw new TypeError(`${FINDINGS_FILE} does not hold a list of findings from breakdance 1.7.0 or later.`);
+    }
+    return findings;
+}
+
+/**
+ * @file Formats breaking change findings as a Markdown summary for the GitHub
+ * Actions job summary.
+ */
+const MAX_ACTIONS_SUMMARY_LENGTH = 1_048_576;
+const collator = new Intl.Collator('en');
+/** The characters that Markdown or HTML would interpret. */
+const MARKDOWN = /[\\`*_[\]<>&|]/gu;
+/** What breakdance puts between a namespace and the name inside it. */
+const SEPARATOR = /^(?:::|\.|\\|#)/u;
+/** The part of a change code that the label leaves out. */
+const DECLARATION = /^declaration\./u;
+/** What joins the words of a change code. */
+const WORD_BREAK = /[.-]/gu;
+/**
+ * Orders findings by file, then line, then symbol.
+ * @param a - The first finding.
+ * @param b - The second finding.
+ * @returns A negative number when the first comes first.
+ * @example
+ * const ordered = findings.toSorted(byPosition);
+ */
+function byPosition(a, b) {
+    const file = collator.compare(a.file ?? '', b.file ?? '');
+    const line = (a.line ?? 0) - (b.line ?? 0);
+    return file || line || collator.compare(a.symbol, b.symbol);
+}
+/**
+ * Formats breaking change findings as a Markdown summary.
+ */
+class SummaryFormatter {
+    /**
+     * Formats the findings as Markdown, cut to the size GitHub accepts.
+     * @param findings - The findings of the check.
+     * @param options - The repository and commit used for links.
+     * @returns The Markdown summary.
+     * @example
+     * const markdown = new SummaryFormatter().format(findings, { repoUrl, sha });
+     */
+    format(findings, options) {
+        const breaking = findings.filter((f) => f.severity === 'breaking');
+        const review = findings.filter((f) => f.severity === 'review');
+        const blocks = [
+            ...(breaking.length === 0
+                ? [['## No breaking changes']]
+                : this.renderNamespaces(breaking, options)),
+            ...(review.length === 0
+                ? []
+                : [
+                    ['## To review (the check passes)'],
+                    ...this.renderNamespaces(review, options),
+                ]),
+        ];
+        return this.trim(blocks.flatMap((block, index) => (index === 0 ? block : ['', ...block])));
+    }
+    /** A heading and a table for each namespace, in name order, one block each. */
+    renderNamespaces(findings, options) {
+        const namespaces = [
+            ...new Set(findings.map((f) => f.namespace ?? '')),
+        ].toSorted(collator.compare);
+        return namespaces.map((namespace) => [
+            ...(namespace === '' ? [] : [`### Package ${this.code(namespace)}`, '']),
+            '| Change | What happens |',
+            '| :-- | :-- |',
+            ...findings
+                .filter((f) => (f.namespace ?? '') === namespace)
+                .toSorted(byPosition)
+                .map((finding) => `| ${this.label(finding)}: ${this.link(finding, options)} | ${this.escape(finding.message)} |`),
+        ]);
+    }
+    /**
+     * The change code in words: `parameter.made-required` is "Parameter made
+     * required", `declaration.removed` is "Removed".
+     */
+    label({ change, modifier }) {
+        if (modifier !== null && change === 'modifier.added') {
+            return `Now ${this.escape(modifier)}`;
+        }
+        if (modifier !== null && change === 'modifier.removed') {
+            return `No longer ${this.escape(modifier)}`;
+        }
+        const words = change.replace(DECLARATION, '').replaceAll(WORD_BREAK, ' ');
+        return this.escape(words.charAt(0).toUpperCase() + words.slice(1));
+    }
+    /**
+     * The symbol as code, without the namespace its heading shows, linked to the
+     * line that declares it.
+     */
+    link({ file, line, symbol, namespace }, { repoUrl, sha }) {
+        const inside = namespace !== null && symbol.startsWith(namespace)
+            ? symbol.slice(namespace.length)
+            : '';
+        const name = this.code(SEPARATOR.test(inside) ? inside.replace(SEPARATOR, '') : symbol);
+        if (file === null) {
+            return name;
+        }
+        const anchor = line === null ? '' : `#L${line}`;
+        return `[${name}](${repoUrl}/blob/${sha}/${encodeURI(file)}${anchor})`;
+    }
+    /** A code span. A pipe would end the table cell, so it is escaped. */
+    code(text) {
+        const cell = text.replaceAll('|', String.raw `\|`);
+        return cell.includes('`') ? `\`\` ${cell} \`\`` : `\`${cell}\``;
+    }
+    escape(text) {
+        return text.replaceAll(MARKDOWN, String.raw `\$&`);
+    }
+    /** Drops whole lines from the end until the summary fits. */
+    trim(lines) {
+        const report = lines.join('\n');
+        if (Buffer.byteLength(report, 'utf8') <= MAX_ACTIONS_SUMMARY_LENGTH) {
+            return report;
+        }
+        warning(`Summary exceeded limit of ${MAX_ACTIONS_SUMMARY_LENGTH} bytes and will be trimmed`);
+        const notice = `**Report exceeded GitHub limit of ${MAX_ACTIONS_SUMMARY_LENGTH} bytes and has been trimmed**`;
+        const budget = MAX_ACTIONS_SUMMARY_LENGTH - Buffer.byteLength(notice) - 2;
+        const sizes = lines.reduce((totals, line) => [
+            ...totals,
+            (totals.at(-1) ?? 0) + Buffer.byteLength(line, 'utf8') + 1,
+        ], []);
+        return [
+            ...lines.slice(0, sizes.findIndex((size) => size > budget)),
+            '',
+            notice,
+        ].join('\n');
+    }
 }
 
 /**
@@ -191065,6 +191490,7 @@ const DEFAULT_STEPS = {
     downloadDocumentation,
     installBreakdance,
     checkBreakingChanges,
+    readFindings,
 };
 /**
  * Tells whether a value is an instance of the GitHub context class.
@@ -191210,6 +191636,31 @@ function reportOutcome(exitCode) {
     setFailed('The check could not run.');
 }
 /**
+ * Writes the job summary. A failure is only a warning, so it never changes the
+ * outcome of the check.
+ * @param steps - The steps that read the findings.
+ * @param workDir - The folder the check ran in.
+ * @param repository - The repository that the file links point into.
+ * @param sha - The commit that the file links point at.
+ * @returns A promise that resolves once the summary is written or skipped.
+ * @example
+ * ```ts
+ * await writeSummary(steps, workDir, ghCtx.repo, headSha);
+ * ```
+ */
+async function writeSummary(steps, workDir, repository, sha) {
+    try {
+        const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
+        const report = new SummaryFormatter().format(await (steps.readFindings ?? readFindings)(workDir), { repoUrl: `${server}/${repository.owner}/${repository.repo}`, sha });
+        info('Summary content:');
+        info(report);
+        await summary.addRaw(report).write();
+    }
+    catch (error) {
+        warning(`Could not write the job summary: ${error instanceof Error ? error.message : String(error)}`);
+    }
+}
+/**
  * Runs the action: compares the docs of a pull request's base and head commits.
  * Events other than `pull_request` are skipped with a notice.
  * @param ghCtx - The GitHub context, defaults to a new context that reads the
@@ -191247,7 +191698,7 @@ async function run(ghCtx = createContext(), steps = DEFAULT_STEPS) {
         }
         const subfolder = getInput('path') || '.';
         const sourceRoot = getInput('source-root');
-        const binary = await steps.installBreakdance(getInput('breakdance-version') || '1.6.0', workDir);
+        const binary = await steps.installBreakdance(getInput('breakdance-version') || '1.7.0', workDir);
         const exitCode = await steps.checkBreakingChanges({
             binary,
             language,
@@ -191257,6 +191708,9 @@ async function run(ghCtx = createContext(), steps = DEFAULT_STEPS) {
             ...(sourceRoot === '' ? {} : { sourceRoot }),
         });
         reportOutcome(exitCode);
+        if (exitCode === 0 || exitCode === 1) {
+            await writeSummary(steps, workDir, ghCtx.repo, headSha);
+        }
     }
     catch (error) {
         setFailed(error instanceof Error ? error.message : String(error));

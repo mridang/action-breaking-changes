@@ -4,8 +4,11 @@
  * with fakes passed to `run`. Outcomes are read from the workflow commands
  * written to stdout.
  */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
+  afterAll,
   afterEach,
   beforeEach,
   describe,
@@ -27,6 +30,10 @@ const PULL_REQUEST = {
 
 /** The exit code the process had before the test ran. */
 const originalExitCode = process.exitCode;
+
+/** `core.summary` keeps the first path it sees, so every test shares one file. */
+const summaryDir = mkdtempSync(path.join(os.tmpdir(), 'summary-'));
+const summaryFile = path.join(summaryDir, 'summary.md');
 
 /**
  * Builds a GitHub context for an event.
@@ -84,6 +91,7 @@ function buildSteps(overrides: Partial<ActionSteps> = {}): ActionSteps {
     checkBreakingChanges: jest.fn<ActionSteps['checkBreakingChanges']>(
       async () => 0,
     ),
+    readFindings: jest.fn<ActionSteps['readFindings']>(async () => []),
     ...overrides,
   };
 }
@@ -125,6 +133,7 @@ async function runAction(
             ]),
           ),
           RUNNER_TEMP: tmp,
+          GITHUB_STEP_SUMMARY: summaryFile,
         },
         async () => run(ghContext, steps),
       )(),
@@ -141,10 +150,11 @@ const DEFAULT_INPUTS = {
   'github-token': 'token',
   workflow: 'docs.yml',
   path: '.',
-  'breakdance-version': '1.6.0',
+  'breakdance-version': '1.7.0',
 };
 
 beforeEach(() => {
+  writeFileSync(summaryFile, '');
   process.exitCode = originalExitCode;
 });
 
@@ -153,7 +163,57 @@ afterEach(() => {
   jest.clearAllMocks();
 });
 
+afterAll(() => {
+  rmSync(summaryDir, { recursive: true, force: true });
+});
+
 describe('run', () => {
+  test.each([0, 1])(
+    'writes the job summary when breakdance exits %i',
+    async (exitCode) => {
+      await runAction(
+        DEFAULT_INPUTS,
+        buildSteps({ checkBreakingChanges: async () => exitCode }),
+      );
+
+      expect(readFileSync(summaryFile, 'utf8')).toContain(
+        'No breaking changes',
+      );
+    },
+  );
+
+  test.each([
+    [0, 'No breaking changes found.'],
+    [1, '::error::Breaking change found.'],
+  ])(
+    'keeps the outcome for exit %i when the summary cannot be written',
+    async (exitCode, outcome) => {
+      const output = await runAction(
+        DEFAULT_INPUTS,
+        buildSteps({
+          checkBreakingChanges: async () => exitCode,
+          readFindings: async () => {
+            throw new Error('no findings file');
+          },
+        }),
+      );
+
+      expect(output).toContain(outcome);
+      expect(output).toContain(
+        '::warning::Could not write the job summary: no findings file',
+      );
+    },
+  );
+
+  test('writes no job summary when the check could not run', async () => {
+    await runAction(
+      DEFAULT_INPUTS,
+      buildSteps({ checkBreakingChanges: async () => 2 }),
+    );
+
+    expect(readFileSync(summaryFile, 'utf8')).toBe('');
+  });
+
   test('reports no breaking changes when breakdance exits 0', async () => {
     const output = await runAction(DEFAULT_INPUTS, buildSteps());
 
@@ -252,7 +312,7 @@ describe('run', () => {
     expect(installBreakdance).toHaveBeenCalledWith('1.5.3', expect.any(String));
   });
 
-  test('installs breakdance 1.6.0 when no version is set', async () => {
+  test('installs breakdance 1.7.0 when no version is set', async () => {
     const installBreakdance = jest.fn<ActionSteps['installBreakdance']>(
       async () => '/bin/breakdance',
     );
@@ -261,7 +321,7 @@ describe('run', () => {
       buildSteps({ installBreakdance }),
     );
 
-    expect(installBreakdance).toHaveBeenCalledWith('1.6.0', expect.any(String));
+    expect(installBreakdance).toHaveBeenCalledWith('1.7.0', expect.any(String));
   });
 
   test('warns and succeeds when the base commit has no docs', async () => {
