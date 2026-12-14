@@ -38,7 +38,8 @@ inputs:
       The repo folder of the documented package, such as
       `packages/testcontainers_core`, passed to breakdance as
       `--source-root`. It is not the same as `path`, which names a folder
-      inside the docs artifact. Leave it empty to omit the flag.
+      inside the docs artifact. A path that already starts with this
+      folder is left as it is. Leave it empty to omit the flag.
     required: false
     default: ''
 
@@ -47,7 +48,7 @@ inputs:
       The breakdance release to install from GitHub, without the leading
       `v`.
     required: false
-    default: 1.7.0
+    default: 1.7.1
 
   github-token:
     description: >
