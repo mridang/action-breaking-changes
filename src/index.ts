@@ -90,8 +90,8 @@ export interface ActionSteps {
   installBreakdance: (version: string, workDir: string) => Promise<string>;
   /** Imports both folders and returns the exit code of `ir check`. */
   checkBreakingChanges: (request: CheckRequest) => Promise<number>;
-  /** Reads the findings that the check wrote. */
-  readFindings: (workDir: string) => Promise<Finding[]>;
+  /** Reads the findings that the check wrote. Left out, the file is read. */
+  readFindings?: (workDir: string) => Promise<Finding[]>;
 }
 
 /** The steps that the action uses when it runs. */
@@ -289,7 +289,7 @@ async function writeSummary(
   try {
     const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
     const report = new SummaryFormatter().format(
-      await steps.readFindings(workDir),
+      await (steps.readFindings ?? readFindings)(workDir),
       { repoUrl: `${server}/${repository.owner}/${repository.repo}`, sha },
     );
     info('Summary content:');

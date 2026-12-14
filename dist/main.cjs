@@ -191651,7 +191651,7 @@ function reportOutcome(exitCode) {
 async function writeSummary(steps, workDir, repository, sha) {
     try {
         const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
-        const report = new SummaryFormatter().format(await steps.readFindings(workDir), { repoUrl: `${server}/${repository.owner}/${repository.repo}`, sha });
+        const report = new SummaryFormatter().format(await (steps.readFindings ?? readFindings)(workDir), { repoUrl: `${server}/${repository.owner}/${repository.repo}`, sha });
         info('Summary content:');
         info(report);
         await summary.addRaw(report).write();
