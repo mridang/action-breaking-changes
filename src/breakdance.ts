@@ -78,7 +78,7 @@ export function breakdanceAssetName(platform: string, arch: string): string {
  * @throws {Error} If the platform is unsupported or the download fails.
  * @example
  * ```ts
- * const binary = await installBreakdance('1.7.0', '/tmp/work');
+ * const binary = await installBreakdance('1.7.1', '/tmp/work');
  * ```
  */
 export async function installBreakdance(
