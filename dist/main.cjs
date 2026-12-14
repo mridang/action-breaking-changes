@@ -191341,6 +191341,12 @@ const SEPARATOR = /^(?:::|\.|\\|#)/u;
 const DECLARATION = /^declaration\./u;
 /** What joins the words of a change code. */
 const WORD_BREAK = /[.-]/gu;
+/** The change code of a removed supertype, which collapses when repeated. */
+const PARENT_REMOVED = 'parent.removed';
+/** The most linked names a collapsed row shows before "and N more". */
+const SHOWN_PARENTS = 3;
+/** The characters that separate the parts of a qualified type name. */
+const QUALIFIER = /[./:\\#]/u;
 /**
  * Orders findings by file, then line, then symbol.
  * @param a - The first finding.
@@ -191391,11 +191397,46 @@ class SummaryFormatter {
             ...(namespace === '' ? [] : [`### Package ${this.code(namespace)}`, '']),
             '| Change | What happens |',
             '| :-- | :-- |',
-            ...findings
-                .filter((f) => (f.namespace ?? '') === namespace)
-                .toSorted(byPosition)
-                .map((finding) => `| ${this.label(finding)}: ${this.link(finding, options)} | ${this.escape(finding.message)} |`),
+            ...this.rows(findings.filter((f) => (f.namespace ?? '') === namespace), options),
         ]);
+    }
+    /**
+     * One table row per finding, except that the removed supertypes of one
+     * parent collapse into one row when there are more than three of them.
+     */
+    rows(findings, options) {
+        const sorted = findings.toSorted(byPosition);
+        return sorted.flatMap((finding) => {
+            const group = this.removalsOfSameParent(finding, sorted);
+            if (group.length <= SHOWN_PARENTS) {
+                return [this.row(finding, options)];
+            }
+            return group[0] === finding ? [this.collapsedRow(group, options)] : [];
+        });
+    }
+    /**
+     * The removed supertypes that share the parent of a `parent.removed` finding,
+     * in table order. Any other finding has no group.
+     */
+    removalsOfSameParent(finding, sorted) {
+        if (finding.change !== PARENT_REMOVED || !finding.before) {
+            return [];
+        }
+        return sorted.filter((other) => other.change === PARENT_REMOVED && other.before === finding.before);
+    }
+    /** One row for a single finding. */
+    row(finding, options) {
+        return `| ${this.label(finding)}: ${this.link(finding, options)} | ${this.escape(finding.message)} |`;
+    }
+    /** One row for the removed supertypes of one parent, the first three linked. */
+    collapsedRow(group, options) {
+        const shown = group
+            .slice(0, SHOWN_PARENTS)
+            .map((finding) => this.link(finding, options));
+        const more = group.length - SHOWN_PARENTS;
+        const parent = group[0].before ?? '';
+        const short = parent.split(QUALIFIER).at(-1) || parent;
+        return `| ${this.label(group[0])}: ${shown.join(', ')} and ${more} more | ${group.length} types no longer extend or implement ${this.code(short)}. Code that uses them that way fails. |`;
     }
     /**
      * The change code in words: `parameter.made-required` is "Parameter made
@@ -191415,12 +191456,12 @@ class SummaryFormatter {
      * The symbol as code, without the namespace its heading shows, linked to the
      * line that declares it.
      */
-    link({ file, line, symbol, namespace }, { repoUrl, sha }) {
+    link({ file, line, symbol, namespace }, { repoUrl, sha, files }) {
         const inside = namespace !== null && symbol.startsWith(namespace)
             ? symbol.slice(namespace.length)
             : '';
         const name = this.code(SEPARATOR.test(inside) ? inside.replace(SEPARATOR, '') : symbol);
-        if (file === null) {
+        if (file === null || (files !== undefined && !files.has(file))) {
             return name;
         }
         const anchor = line === null ? '' : `#L${line}`;
@@ -191491,7 +191532,49 @@ const DEFAULT_STEPS = {
     installBreakdance,
     checkBreakingChanges,
     readFindings,
+    listFiles: listRepositoryFiles,
 };
+/**
+ * Reads the paths of the files in a git tree response. A truncated tree is not
+ * complete, so it gives no set.
+ * @param tree - The response of the git tree API.
+ * @returns The paths of the files, or `undefined` when the tree is truncated.
+ * @example
+ * ```ts
+ * const files = filesFromTree({ truncated: false, tree: [{ path: 'a.ts', type: 'blob' }] });
+ * ```
+ */
+function filesFromTree(tree) {
+    if (tree.truncated) {
+        return undefined;
+    }
+    return new Set(tree.tree.flatMap((entry) => entry.type === 'blob' && entry.path !== undefined ? [entry.path] : []));
+}
+/**
+ * Lists the files at a commit with the GitHub git tree API. A failed call gives
+ * no set, so the summary keeps every link.
+ * @param request - The token, the repository and the commit.
+ * @returns The paths of the files, or `undefined` when they cannot be listed.
+ * @example
+ * ```ts
+ * const files = await listRepositoryFiles({ token, owner, repo, sha: headSha });
+ * ```
+ */
+async function listRepositoryFiles(request) {
+    try {
+        const { data } = await getOctokit(request.token).rest.git.getTree({
+            owner: request.owner,
+            repo: request.repo,
+            tree_sha: request.sha,
+            recursive: 'true',
+        });
+        return filesFromTree(data);
+    }
+    catch (error) {
+        info(`Could not list the files at ${request.sha}, so every link is kept: ${error instanceof Error ? error.message : String(error)}`);
+        return undefined;
+    }
+}
 /**
  * Tells whether a value is an instance of the GitHub context class.
  * @param value - The value to check.
@@ -191642,16 +191725,27 @@ function reportOutcome(exitCode) {
  * @param workDir - The folder the check ran in.
  * @param repository - The repository that the file links point into.
  * @param sha - The commit that the file links point at.
+ * @param token - The token that reads the repository's files.
  * @returns A promise that resolves once the summary is written or skipped.
  * @example
  * ```ts
- * await writeSummary(steps, workDir, ghCtx.repo, headSha);
+ * await writeSummary(steps, workDir, ghCtx.repo, headSha, token);
  * ```
  */
-async function writeSummary(steps, workDir, repository, sha) {
+async function writeSummary(steps, workDir, repository, sha, token) {
     try {
         const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
-        const report = new SummaryFormatter().format(await (steps.readFindings ?? readFindings)(workDir), { repoUrl: `${server}/${repository.owner}/${repository.repo}`, sha });
+        const files = await (steps.listFiles ?? listRepositoryFiles)({
+            token,
+            owner: repository.owner,
+            repo: repository.repo,
+            sha,
+        });
+        const report = new SummaryFormatter().format(await (steps.readFindings ?? readFindings)(workDir), {
+            repoUrl: `${server}/${repository.owner}/${repository.repo}`,
+            sha,
+            ...(files === undefined ? {} : { files }),
+        });
         info('Summary content:');
         info(report);
         await summary.addRaw(report).write();
@@ -191683,8 +191777,9 @@ async function run(ghCtx = createContext(), steps = DEFAULT_STEPS) {
         const { headSha, baseSha } = readPullRequestShas(ghCtx.payload.pull_request);
         const workDir = path$2.join(process.env.RUNNER_TEMP ?? os$1.tmpdir(), 'breaking-changes');
         await promises$4.mkdir(workDir, { recursive: true });
+        const token = getInput('github-token', { required: true });
         const documentation = await steps.downloadDocumentation({
-            token: getInput('github-token', { required: true }),
+            token,
             owner: ghCtx.repo.owner,
             repo: ghCtx.repo.repo,
             workflow: getInput('workflow') || 'docs.yml',
@@ -191709,7 +191804,7 @@ async function run(ghCtx = createContext(), steps = DEFAULT_STEPS) {
         });
         reportOutcome(exitCode);
         if (exitCode === 0 || exitCode === 1) {
-            await writeSummary(steps, workDir, ghCtx.repo, headSha);
+            await writeSummary(steps, workDir, ghCtx.repo, headSha, token);
         }
     }
     catch (error) {

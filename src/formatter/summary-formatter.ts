@@ -21,6 +21,15 @@ const DECLARATION = /^declaration\./u;
 /** What joins the words of a change code. */
 const WORD_BREAK = /[.-]/gu;
 
+/** The change code of a removed supertype, which collapses when repeated. */
+const PARENT_REMOVED = 'parent.removed';
+
+/** The most linked names a collapsed row shows before "and N more". */
+const SHOWN_PARENTS = 3;
+
+/** The characters that separate the parts of a qualified type name. */
+const QUALIFIER = /[./:\\#]/u;
+
 interface ResultFormatter<TOptions> {
   format(findings: Finding[], options: TOptions): string;
 }
@@ -37,6 +46,8 @@ export interface Finding {
   namespace: string | null;
   /** The qualified name of the changed symbol. */
   symbol: string;
+  /** The value before the change, such as the removed parent type. */
+  before?: string | null;
   /** The file that declares the symbol, if known. */
   file: string | null;
   /** The line in the file, if known. */
@@ -51,6 +62,11 @@ export interface SummaryOptions {
   repoUrl: string;
   /** The commit that the file links point at. */
   sha: string;
+  /**
+   * The files in the repository at `sha`. A file that is not in the set is not
+   * linked. When omitted, every file is linked.
+   */
+  files?: ReadonlySet<string>;
 }
 
 /**
@@ -110,14 +126,56 @@ export class SummaryFormatter implements ResultFormatter<SummaryOptions> {
       ...(namespace === '' ? [] : [`### Package ${this.code(namespace)}`, '']),
       '| Change | What happens |',
       '| :-- | :-- |',
-      ...findings
-        .filter((f) => (f.namespace ?? '') === namespace)
-        .toSorted(byPosition)
-        .map(
-          (finding) =>
-            `| ${this.label(finding)}: ${this.link(finding, options)} | ${this.escape(finding.message)} |`,
-        ),
+      ...this.rows(
+        findings.filter((f) => (f.namespace ?? '') === namespace),
+        options,
+      ),
     ]);
+  }
+
+  /**
+   * One table row per finding, except that the removed supertypes of one
+   * parent collapse into one row when there are more than three of them.
+   */
+  private rows(findings: Finding[], options: SummaryOptions): string[] {
+    const sorted = findings.toSorted(byPosition);
+    return sorted.flatMap((finding) => {
+      const group = this.removalsOfSameParent(finding, sorted);
+      if (group.length <= SHOWN_PARENTS) {
+        return [this.row(finding, options)];
+      }
+      return group[0] === finding ? [this.collapsedRow(group, options)] : [];
+    });
+  }
+
+  /**
+   * The removed supertypes that share the parent of a `parent.removed` finding,
+   * in table order. Any other finding has no group.
+   */
+  private removalsOfSameParent(finding: Finding, sorted: Finding[]): Finding[] {
+    if (finding.change !== PARENT_REMOVED || !finding.before) {
+      return [];
+    }
+    return sorted.filter(
+      (other) =>
+        other.change === PARENT_REMOVED && other.before === finding.before,
+    );
+  }
+
+  /** One row for a single finding. */
+  private row(finding: Finding, options: SummaryOptions): string {
+    return `| ${this.label(finding)}: ${this.link(finding, options)} | ${this.escape(finding.message)} |`;
+  }
+
+  /** One row for the removed supertypes of one parent, the first three linked. */
+  private collapsedRow(group: Finding[], options: SummaryOptions): string {
+    const shown = group
+      .slice(0, SHOWN_PARENTS)
+      .map((finding) => this.link(finding, options));
+    const more = group.length - SHOWN_PARENTS;
+    const parent = group[0].before ?? '';
+    const short = parent.split(QUALIFIER).at(-1) || parent;
+    return `| ${this.label(group[0])}: ${shown.join(', ')} and ${more} more | ${group.length} types no longer extend or implement ${this.code(short)}. Code that uses them that way fails. |`;
   }
 
   /**
@@ -141,7 +199,7 @@ export class SummaryFormatter implements ResultFormatter<SummaryOptions> {
    */
   private link(
     { file, line, symbol, namespace }: Finding,
-    { repoUrl, sha }: SummaryOptions,
+    { repoUrl, sha, files }: SummaryOptions,
   ): string {
     const inside =
       namespace !== null && symbol.startsWith(namespace)
@@ -150,7 +208,7 @@ export class SummaryFormatter implements ResultFormatter<SummaryOptions> {
     const name = this.code(
       SEPARATOR.test(inside) ? inside.replace(SEPARATOR, '') : symbol,
     );
-    if (file === null) {
+    if (file === null || (files !== undefined && !files.has(file))) {
       return name;
     }
     const anchor = line === null ? '' : `#L${line}`;

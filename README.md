@@ -6,7 +6,7 @@ A GitHub Action that finds breaking API changes in a pull request. It compares t
 
 - **Language-Aware Comparison**: Supports Java, .NET, PHP, Python, Ruby, TypeScript, Go, Rust, Swift and Dart, with the rules that `breakdance` registers for each language.
 - **No Checkout Needed**: The action reads the documentation from workflow artifacts through the GitHub API, so the pull request does not have to be built or checked out.
-- **Clear Results**: Each breaking change is reported as a GitHub annotation on the file where the API was declared, and the job summary lists every change with why it breaks and a link to the line.
+- **Clear Results**: Each breaking change is reported as a GitHub annotation on the file where the API was declared, and the job summary lists every change with why it breaks and a link to the line. A file that is not in the repository at the head commit, such as a generated file, is shown as plain code without a link, and when more than three removed supertypes share one parent, the summary lists the first three and counts the rest.
 
 ### Why?
 
