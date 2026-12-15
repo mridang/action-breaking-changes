@@ -92,7 +92,9 @@ function buildSteps(overrides: Partial<ActionSteps> = {}): ActionSteps {
     checkBreakingChanges: jest.fn<ActionSteps['checkBreakingChanges']>(
       async () => 0,
     ),
-    readFindings: jest.fn<ActionSteps['readFindings']>(async () => []),
+    readFindings: jest.fn<NonNullable<ActionSteps['readFindings']>>(
+      async () => [],
+    ),
     listFiles: jest.fn<NonNullable<ActionSteps['listFiles']>>(
       async () => undefined,
     ),
