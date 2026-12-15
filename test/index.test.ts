@@ -176,7 +176,7 @@ const DEFAULT_INPUTS = {
   'github-token': 'token',
   workflow: 'docs.yml',
   path: '.',
-  'breakdance-version': '1.7.1',
+  'breakdance-version': '1.8.0',
 };
 
 beforeEach(() => {
@@ -338,7 +338,7 @@ describe('run', () => {
     expect(installBreakdance).toHaveBeenCalledWith('1.5.3', expect.any(String));
   });
 
-  test('installs breakdance 1.7.1 when no version is set', async () => {
+  test('installs breakdance 1.8.0 when no version is set', async () => {
     const installBreakdance = jest.fn<ActionSteps['installBreakdance']>(
       async () => '/bin/breakdance',
     );
@@ -347,7 +347,7 @@ describe('run', () => {
       buildSteps({ installBreakdance }),
     );
 
-    expect(installBreakdance).toHaveBeenCalledWith('1.7.1', expect.any(String));
+    expect(installBreakdance).toHaveBeenCalledWith('1.8.0', expect.any(String));
   });
 
   test('warns and succeeds when the base commit has no docs', async () => {
@@ -475,6 +475,93 @@ describe('run with the files at the head commit', () => {
       repo: 'action',
       sha: 'headsha',
     });
+  });
+
+  test('lists the files once, before the breakdance check runs', async () => {
+    const listFiles = jest.fn<NonNullable<ActionSteps['listFiles']>>(
+      async () => new Set(['src/here.ts']),
+    );
+    const checkBreakingChanges = jest.fn<ActionSteps['checkBreakingChanges']>(
+      async () => 0,
+    );
+
+    await runAction(
+      DEFAULT_INPUTS,
+      buildSteps({ listFiles, checkBreakingChanges }),
+    );
+
+    expect(listFiles).toHaveBeenCalledTimes(1);
+    expect(listFiles.mock.invocationCallOrder[0]).toBeLessThan(
+      checkBreakingChanges.mock.invocationCallOrder[0],
+    );
+  });
+
+  test('passes the files at the head commit to the check as repoFiles', async () => {
+    const checkBreakingChanges = jest.fn<ActionSteps['checkBreakingChanges']>(
+      async () => 0,
+    );
+
+    await runAction(
+      DEFAULT_INPUTS,
+      buildSteps({
+        checkBreakingChanges,
+        listFiles: async () => new Set(['src/here.ts']),
+      }),
+    );
+
+    expect(checkBreakingChanges).toHaveBeenCalledWith(
+      expect.objectContaining({ repoFiles: new Set(['src/here.ts']) }),
+    );
+  });
+
+  test('omits the repository files from the check when they cannot be listed', async () => {
+    const checkBreakingChanges = jest.fn<ActionSteps['checkBreakingChanges']>(
+      async () => 0,
+    );
+
+    await runAction(
+      DEFAULT_INPUTS,
+      buildSteps({ checkBreakingChanges, listFiles: async () => undefined }),
+    );
+
+    expect(checkBreakingChanges.mock.calls[0][0]).not.toHaveProperty(
+      'repoFiles',
+    );
+  });
+
+  test('omits the repository files from the check before breakdance 1.8.0', async () => {
+    const checkBreakingChanges = jest.fn<ActionSteps['checkBreakingChanges']>(
+      async () => 0,
+    );
+
+    await runAction(
+      { ...DEFAULT_INPUTS, 'breakdance-version': '1.7.1' },
+      buildSteps({
+        checkBreakingChanges,
+        listFiles: async () => new Set(['src/here.ts']),
+      }),
+    );
+
+    expect(checkBreakingChanges.mock.calls[0][0]).not.toHaveProperty(
+      'repoFiles',
+    );
+  });
+
+  test('still links only the listed files before breakdance 1.8.0', async () => {
+    await runAction(
+      { ...DEFAULT_INPUTS, 'breakdance-version': '1.7.1' },
+      buildSteps({
+        readFindings: async () => [
+          summaryFinding('src/here.ts'),
+          summaryFinding('src/generated.ts'),
+        ],
+        listFiles: async () => new Set(['src/here.ts']),
+      }),
+    );
+
+    const summary = readFileSync(summaryFile, 'utf8');
+    expect(summary).toContain('/blob/headsha/src/here.ts#L3');
+    expect(summary).not.toContain('src/generated.ts');
   });
 });
 

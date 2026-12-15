@@ -2,7 +2,7 @@
  * @file Installs the breakdance binary from its GitHub release and runs its IR
  * import and check commands over two folders of documentation.
  */
-import { chmod, mkdir, readFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { exec, getExecOutput } from '@actions/exec';
 import { downloadTool } from '@actions/tool-cache';
@@ -23,6 +23,15 @@ const EXECUTABLE_MODE = 0o755;
 /** The file that `ir check` writes its findings to, inside the work folder. */
 const FINDINGS_FILE = 'findings.json';
 
+/** The file that lists the repository's files, inside the work folder. */
+const REPO_FILES_FILE = 'repo-files.txt';
+
+/** The first breakdance release with the `--repo-files` option, as [major, minor]. */
+const REPO_FILES_SINCE = [1, 8] as const;
+
+/** Orders the repository's file paths in the list written for `--repo-files`. */
+const collator = new Intl.Collator('en');
+
 /** The inputs that locate the two folders and the database files. */
 export interface CheckRequest {
   /** The path of the installed breakdance binary. */
@@ -40,6 +49,27 @@ export interface CheckRequest {
    * Omitted when undefined.
    */
   sourceRoot?: string;
+  /**
+   * The paths of the files in the repository, one per line of the list passed
+   * as `--repo-files`. Omitted when undefined.
+   */
+  repoFiles?: ReadonlySet<string>;
+}
+
+/**
+ * Tells whether a breakdance release accepts the `--repo-files` option.
+ * @param version - The breakdance release version, without a leading `v`.
+ * @returns True when the release is 1.8.0 or later. A version that is not
+ * numeric gives false.
+ * @example
+ * ```ts
+ * const ok = supportsRepoFiles('1.8.0'); // true
+ * ```
+ */
+export function supportsRepoFiles(version: string): boolean {
+  const [major = 0, minor = 0] = version.split('.').map(Number);
+  const [sinceMajor, sinceMinor] = REPO_FILES_SINCE;
+  return major > sinceMajor || (major === sinceMajor && minor >= sinceMinor);
 }
 
 /**
@@ -78,7 +108,7 @@ export function breakdanceAssetName(platform: string, arch: string): string {
  * @throws {Error} If the platform is unsupported or the download fails.
  * @example
  * ```ts
- * const binary = await installBreakdance('1.7.1', '/tmp/work');
+ * const binary = await installBreakdance('1.8.0', '/tmp/work');
  * ```
  */
 export async function installBreakdance(
@@ -161,6 +191,13 @@ export async function checkBreakingChanges(
     request.head,
     headDatabase,
   );
+  const repoFiles =
+    request.repoFiles === undefined
+      ? []
+      : [
+          '--repo-files',
+          await writeRepoFiles(request.workDir, request.repoFiles),
+        ];
   return exec(
     request.binary,
     [
@@ -175,9 +212,35 @@ export async function checkBreakingChanges(
       ...(request.sourceRoot === undefined
         ? []
         : ['--source-root', request.sourceRoot]),
+      ...repoFiles,
     ],
     { ignoreReturnCode: true },
   );
+}
+
+/**
+ * Writes the repository's file paths to a list, one per line, for `--repo-files`.
+ * @param workDir - The folder that receives the list.
+ * @param files - The paths of the files in the repository.
+ * @returns The path of the list file.
+ * @example
+ * ```ts
+ * const listFile = await writeRepoFiles('/tmp/work', new Set(['src/a.ts']));
+ * ```
+ */
+async function writeRepoFiles(
+  workDir: string,
+  files: ReadonlySet<string>,
+): Promise<string> {
+  const listFile = path.join(workDir, REPO_FILES_FILE);
+  await writeFile(
+    listFile,
+    [...files]
+      .toSorted(collator.compare)
+      .map((file) => `${file}\n`)
+      .join(''),
+  );
+  return listFile;
 }
 
 /**

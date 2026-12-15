@@ -191193,6 +191193,27 @@ const SNAPSHOT_PATTERN = /^snapshot (\d+)$/mu;
 const EXECUTABLE_MODE = 0o755;
 /** The file that `ir check` writes its findings to, inside the work folder. */
 const FINDINGS_FILE = 'findings.json';
+/** The file that lists the repository's files, inside the work folder. */
+const REPO_FILES_FILE = 'repo-files.txt';
+/** The first breakdance release with the `--repo-files` option, as [major, minor]. */
+const REPO_FILES_SINCE = [1, 8];
+/** Orders the repository's file paths in the list written for `--repo-files`. */
+const collator$1 = new Intl.Collator('en');
+/**
+ * Tells whether a breakdance release accepts the `--repo-files` option.
+ * @param version - The breakdance release version, without a leading `v`.
+ * @returns True when the release is 1.8.0 or later. A version that is not
+ * numeric gives false.
+ * @example
+ * ```ts
+ * const ok = supportsRepoFiles('1.8.0'); // true
+ * ```
+ */
+function supportsRepoFiles(version) {
+    const [major = 0, minor = 0] = version.split('.').map(Number);
+    const [sinceMajor, sinceMinor] = REPO_FILES_SINCE;
+    return major > sinceMajor || (major === sinceMajor && minor >= sinceMinor);
+}
 /**
  * Builds the release asset name for the runner's platform.
  * @param platform - The operating system name as Node reports it.
@@ -191224,7 +191245,7 @@ function breakdanceAssetName(platform, arch) {
  * @throws {Error} If the platform is unsupported or the download fails.
  * @example
  * ```ts
- * const binary = await installBreakdance('1.7.1', '/tmp/work');
+ * const binary = await installBreakdance('1.8.0', '/tmp/work');
  * ```
  */
 async function installBreakdance(version, workDir) {
@@ -191279,6 +191300,12 @@ async function checkBreakingChanges(request) {
     const headDatabase = path$2.join(request.workDir, 'head.db');
     const baseId = await importSnapshot(request.binary, request.language, request.base, baseDatabase);
     const headId = await importSnapshot(request.binary, request.language, request.head, headDatabase);
+    const repoFiles = request.repoFiles === undefined
+        ? []
+        : [
+            '--repo-files',
+            await writeRepoFiles(request.workDir, request.repoFiles),
+        ];
     return execExports.exec(request.binary, [
         'ir',
         'check',
@@ -191291,7 +191318,26 @@ async function checkBreakingChanges(request) {
         ...(request.sourceRoot === undefined
             ? []
             : ['--source-root', request.sourceRoot]),
+        ...repoFiles,
     ], { ignoreReturnCode: true });
+}
+/**
+ * Writes the repository's file paths to a list, one per line, for `--repo-files`.
+ * @param workDir - The folder that receives the list.
+ * @param files - The paths of the files in the repository.
+ * @returns The path of the list file.
+ * @example
+ * ```ts
+ * const listFile = await writeRepoFiles('/tmp/work', new Set(['src/a.ts']));
+ * ```
+ */
+async function writeRepoFiles(workDir, files) {
+    const listFile = path$2.join(workDir, REPO_FILES_FILE);
+    await promises$4.writeFile(listFile, [...files]
+        .toSorted(collator$1.compare)
+        .map((file) => `${file}\n`)
+        .join(''));
+    return listFile;
 }
 /**
  * Tells whether a value is the list that the `json` reporter writes.
@@ -191513,6 +191559,8 @@ const LANGUAGES = [
     'swift',
     'dart',
 ];
+/** The breakdance release installed when the `breakdance-version` input is empty. */
+const DEFAULT_BREAKDANCE_VERSION = '1.8.0';
 /** The breakdance language for each repository language that GitHub reports. */
 const REPOSITORY_LANGUAGES = new Map([
     ['Java', 'java'],
@@ -191725,22 +191773,17 @@ function reportOutcome(exitCode) {
  * @param workDir - The folder the check ran in.
  * @param repository - The repository that the file links point into.
  * @param sha - The commit that the file links point at.
- * @param token - The token that reads the repository's files.
+ * @param files - The files in the repository at `sha`, or undefined when they
+ * could not be listed.
  * @returns A promise that resolves once the summary is written or skipped.
  * @example
  * ```ts
- * await writeSummary(steps, workDir, ghCtx.repo, headSha, token);
+ * await writeSummary(steps, workDir, ghCtx.repo, headSha, files);
  * ```
  */
-async function writeSummary(steps, workDir, repository, sha, token) {
+async function writeSummary(steps, workDir, repository, sha, files) {
     try {
         const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
-        const files = await (steps.listFiles ?? listRepositoryFiles)({
-            token,
-            owner: repository.owner,
-            repo: repository.repo,
-            sha,
-        });
         const report = new SummaryFormatter().format(await (steps.readFindings ?? readFindings)(workDir), {
             repoUrl: `${server}/${repository.owner}/${repository.repo}`,
             sha,
@@ -191793,7 +191836,14 @@ async function run(ghCtx = createContext(), steps = DEFAULT_STEPS) {
         }
         const subfolder = getInput('path') || '.';
         const sourceRoot = getInput('source-root');
-        const binary = await steps.installBreakdance(getInput('breakdance-version') || '1.7.1', workDir);
+        const version = getInput('breakdance-version') || DEFAULT_BREAKDANCE_VERSION;
+        const binary = await steps.installBreakdance(version, workDir);
+        const files = await (steps.listFiles ?? listRepositoryFiles)({
+            token,
+            owner: ghCtx.repo.owner,
+            repo: ghCtx.repo.repo,
+            sha: headSha,
+        });
         const exitCode = await steps.checkBreakingChanges({
             binary,
             language,
@@ -191801,10 +191851,13 @@ async function run(ghCtx = createContext(), steps = DEFAULT_STEPS) {
             head: path$2.join(documentation.head, subfolder),
             workDir,
             ...(sourceRoot === '' ? {} : { sourceRoot }),
+            ...(files === undefined || !supportsRepoFiles(version)
+                ? {}
+                : { repoFiles: files }),
         });
         reportOutcome(exitCode);
         if (exitCode === 0 || exitCode === 1) {
-            await writeSummary(steps, workDir, ghCtx.repo, headSha, token);
+            await writeSummary(steps, workDir, ghCtx.repo, headSha, files);
         }
     }
     catch (error) {
