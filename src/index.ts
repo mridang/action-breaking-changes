@@ -455,10 +455,19 @@ export async function run(
       workDir,
     });
     if (documentation.base === null) {
-      warning(
-        `No docs artifact for the base commit ${baseSha} was found, so nothing was compared.`,
-      );
+      const message = `No docs artifact was found for the base commit ${baseSha} or for any of its nearest ancestors, so nothing was compared and this check proves nothing. Make sure the ${getInput('workflow') || 'docs.yml'} workflow runs on pushes to the base branch and uploads docs-<sha>. This is expected only for the pull request that adds the docs workflow.`;
+      warning(message);
+      await summary
+        .addRaw(`> **Warning:** ${message}\n`)
+        .write()
+        .catch(() => undefined);
       return;
+    }
+    const comparedSha = documentation.baseDocsSha ?? baseSha;
+    if (comparedSha !== baseSha) {
+      notice(
+        `The base commit ${baseSha} has no docs artifact, so the docs of its ancestor ${comparedSha} were compared instead. Changes merged between the two may be reported again.`,
+      );
     }
     const subfolder = getInput('path') || '.';
     const sourceRoot = getInput('source-root');
@@ -475,7 +484,7 @@ export async function run(
       token,
       owner: ghCtx.repo.owner,
       repo: ghCtx.repo.repo,
-      sha: baseSha,
+      sha: comparedSha,
     });
     const exitCode = await steps.checkBreakingChanges({
       binary,
@@ -497,7 +506,7 @@ export async function run(
         steps,
         workDir,
         ghCtx.repo,
-        { headSha, baseSha },
+        { headSha, baseSha: comparedSha },
         { head: files, base: baseFiles },
       );
     }

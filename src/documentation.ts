@@ -17,6 +17,9 @@ const TAR_MAGIC = 'ustar';
 /** The number of runs to search for the base commit's docs. */
 const RUNS_TO_SEARCH = 10;
 
+/** The number of ancestors of the base commit to search when it has no docs. */
+const ANCESTORS_TO_SEARCH = 10;
+
 /** The location of a workflow run that is outside the current run. */
 export interface RunLocation {
   /** The token that can read the workflow run's artifacts. */
@@ -41,6 +44,14 @@ export interface NamedArtifact {
 export interface DocumentationClient {
   /** Lists the successful push runs of the documentation workflow for a commit. */
   listRunIds(request: DocumentationRequest, sha: string): Promise<number[]>;
+  /**
+   * Lists the commits before a commit on its branch, nearest first. The commit
+   * itself is not listed.
+   */
+  listAncestorShas(
+    request: DocumentationRequest,
+    sha: string,
+  ): Promise<string[]>;
   /** Lists the artifacts of the current run, or of the run in `location`. */
   listArtifacts(location?: RunLocation): Promise<NamedArtifact[]>;
   /** Downloads one artifact into a folder, from the current run or `location`. */
@@ -55,6 +66,11 @@ export interface DocumentationClient {
 export interface DownloadedDocumentation {
   /** The folder with the docs of the pull request's base commit, if any. */
   base: string | null;
+  /**
+   * The commit that the base docs were generated for. It is the base commit,
+   * unless that commit had no docs and the nearest ancestor with docs was used.
+   */
+  baseDocsSha?: string;
   /** The folder with the docs of the pull request's head commit. */
   head: string;
 }
@@ -191,22 +207,22 @@ async function fetchArtifact(
 }
 
 /**
- * Finds the docs of the base commit in the successful push runs of the
- * documentation workflow.
+ * Finds the docs artifact of one commit in its successful push runs.
  * @param request - The inputs that locate the docs artifacts.
  * @param client - The GitHub calls that list runs and artifacts.
- * @returns The folder that holds the base docs, or `null` when no run for the
- * base commit has them.
+ * @param sha - The commit whose docs are wanted.
+ * @returns The artifact and the run that holds it, or `undefined`.
  * @example
  * ```ts
- * const base = await downloadBaseDocumentation(request, client);
+ * const found = await findDocumentation(request, client, request.baseSha);
  * ```
  */
-async function downloadBaseDocumentation(
+async function findDocumentation(
   request: DocumentationRequest,
   client: DocumentationClient,
-): Promise<string | null> {
-  const runIds = await client.listRunIds(request, request.baseSha);
+  sha: string,
+): Promise<{ id: number; location: RunLocation } | undefined> {
+  const runIds = await client.listRunIds(request, sha);
   const matches = await Promise.all(
     runIds.map(async (runId) => {
       const location: RunLocation = {
@@ -218,21 +234,76 @@ async function downloadBaseDocumentation(
       const artifacts = await client.listArtifacts(location);
       const found = firstNamedArtifact(
         artifacts,
-        documentationArtifactNames(request.baseSha),
+        documentationArtifactNames(sha),
       );
       return found && { id: found.id, location };
     }),
   );
-  const match = matches.find((candidate) => candidate !== undefined);
+  return matches.find((candidate) => candidate !== undefined);
+}
+
+/**
+ * Finds the docs of the first commit of a list that has them.
+ * @param request - The inputs that locate the docs artifacts.
+ * @param client - The GitHub calls that list runs and artifacts.
+ * @param shas - The commits to try, in order.
+ * @returns The artifact, its run and the commit it belongs to, or `undefined`.
+ * @example
+ * ```ts
+ * const found = await findFirst(request, client, ['abc', 'def']);
+ * ```
+ */
+async function findFirst(
+  request: DocumentationRequest,
+  client: DocumentationClient,
+  shas: string[],
+): Promise<{ id: number; location: RunLocation; sha: string } | undefined> {
+  const sha = shas.at(0);
+  if (sha === undefined) {
+    return undefined;
+  }
+  const found = await findDocumentation(request, client, sha);
+  return found === undefined
+    ? findFirst(request, client, shas.slice(1))
+    : { ...found, sha };
+}
+
+/**
+ * Finds the docs of the base commit in the successful push runs of the
+ * documentation workflow. A base commit without docs, such as a release commit
+ * that skips CI, falls back to the nearest ancestor that has them.
+ * @param request - The inputs that locate the docs artifacts.
+ * @param client - The GitHub calls that list runs and artifacts.
+ * @returns The folder that holds the base docs and the commit they belong to,
+ * or `null` when neither the base commit nor an ancestor has them.
+ * @example
+ * ```ts
+ * const base = await downloadBaseDocumentation(request, client);
+ * ```
+ */
+async function downloadBaseDocumentation(
+  request: DocumentationRequest,
+  client: DocumentationClient,
+): Promise<{ folder: string; sha: string } | null> {
+  const found = await findFirst(request, client, [request.baseSha]);
+  const match =
+    found ??
+    (await findFirst(
+      request,
+      client,
+      await client.listAncestorShas(request, request.baseSha),
+    ));
   if (match === undefined) {
     return null;
   }
-  return fetchArtifact(
+  const { sha, ...artifactMatch } = match;
+  const folder = await fetchArtifact(
     client,
-    match.id,
+    artifactMatch.id,
     path.join(request.workDir, 'base'),
-    match.location,
+    artifactMatch.location,
   );
+  return { folder, sha };
 }
 
 /**
@@ -269,7 +340,9 @@ export async function downloadDocumentation(
     headArtifact.id,
     path.join(request.workDir, 'head'),
   );
-  return { base, head };
+  return base === null
+    ? { base: null, head }
+    : { base: base.folder, baseDocsSha: base.sha, head };
 }
 
 /**
@@ -312,6 +385,15 @@ function createDocumentationClient(token: string): DocumentationClient {
         per_page: RUNS_TO_SEARCH,
       });
       return successfulPushRunIds(data.workflow_runs);
+    },
+    async listAncestorShas(request, sha) {
+      const { data } = await octokit.rest.repos.listCommits({
+        owner: request.owner,
+        repo: request.repo,
+        sha,
+        per_page: ANCESTORS_TO_SEARCH + 1,
+      });
+      return data.map((commit) => commit.sha).filter((found) => found !== sha);
     },
     async listArtifacts(location) {
       const { artifacts } = await artifact.listArtifacts(

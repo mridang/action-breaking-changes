@@ -352,25 +352,6 @@ describe('run', () => {
     expect(installBreakdance).toHaveBeenCalledWith('1.8.5', expect.any(String));
   });
 
-  test('warns and succeeds when the base commit has no docs', async () => {
-    const checkBreakingChanges = jest.fn<ActionSteps['checkBreakingChanges']>(
-      async () => 0,
-    );
-
-    const output = await runAction(
-      DEFAULT_INPUTS,
-      buildSteps({
-        downloadDocumentation: async () => ({ base: null, head: '/docs/head' }),
-        checkBreakingChanges,
-      }),
-    );
-
-    expect(output).toContain('::warning::');
-    expect(output).toContain('nothing was compared');
-    expect(output).not.toContain('::error::');
-    expect(checkBreakingChanges).not.toHaveBeenCalled();
-  });
-
   test('fails when the head commit has no docs', async () => {
     const output = await runAction(
       DEFAULT_INPUTS,
@@ -429,6 +410,50 @@ describe('run', () => {
     expect(output).toContain(
       '::error::The pull request payload has no head or base commit.',
     );
+  });
+});
+
+describe('run when the base commit has no docs', () => {
+  test('compares the docs of an ancestor and names it when the base commit has none', async () => {
+    const checkBreakingChanges = jest.fn<ActionSteps['checkBreakingChanges']>(
+      async () => 0,
+    );
+
+    const output = await runAction(
+      DEFAULT_INPUTS,
+      buildSteps({
+        downloadDocumentation: async () => ({
+          base: '/docs/base',
+          baseDocsSha: 'ancestor-sha',
+          head: '/docs/head',
+        }),
+        checkBreakingChanges,
+      }),
+    );
+
+    expect(output).toContain('ancestor-sha');
+    expect(output).toContain('compared instead');
+    expect(checkBreakingChanges).toHaveBeenCalled();
+  });
+
+  test('warns and succeeds when the base commit has no docs', async () => {
+    const checkBreakingChanges = jest.fn<ActionSteps['checkBreakingChanges']>(
+      async () => 0,
+    );
+
+    const output = await runAction(
+      DEFAULT_INPUTS,
+      buildSteps({
+        downloadDocumentation: async () => ({ base: null, head: '/docs/head' }),
+        checkBreakingChanges,
+      }),
+    );
+
+    expect(output).toContain('::warning::');
+    expect(output).toContain('nothing was compared');
+    expect(output).toContain('this check proves nothing');
+    expect(output).not.toContain('::error::');
+    expect(checkBreakingChanges).not.toHaveBeenCalled();
   });
 });
 

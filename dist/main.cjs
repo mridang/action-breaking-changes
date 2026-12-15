@@ -189737,6 +189737,8 @@ const TAR_MAGIC_OFFSET = 257;
 const TAR_MAGIC = 'ustar';
 /** The number of runs to search for the base commit's docs. */
 const RUNS_TO_SEARCH = 10;
+/** The number of ancestors of the base commit to search when it has no docs. */
+const ANCESTORS_TO_SEARCH = 10;
 /**
  * Lists the names an artifact of a commit can carry. The zip form is the
  * default upload, and the tar form is the raw file uploaded without an archive.
@@ -189832,19 +189834,18 @@ async function fetchArtifact(client, artifactId, destination, location) {
     return unpackArtifact(downloaded, path$2.join(destination, 'docs'));
 }
 /**
- * Finds the docs of the base commit in the successful push runs of the
- * documentation workflow.
+ * Finds the docs artifact of one commit in its successful push runs.
  * @param request - The inputs that locate the docs artifacts.
  * @param client - The GitHub calls that list runs and artifacts.
- * @returns The folder that holds the base docs, or `null` when no run for the
- * base commit has them.
+ * @param sha - The commit whose docs are wanted.
+ * @returns The artifact and the run that holds it, or `undefined`.
  * @example
  * ```ts
- * const base = await downloadBaseDocumentation(request, client);
+ * const found = await findDocumentation(request, client, request.baseSha);
  * ```
  */
-async function downloadBaseDocumentation(request, client) {
-    const runIds = await client.listRunIds(request, request.baseSha);
+async function findDocumentation(request, client, sha) {
+    const runIds = await client.listRunIds(request, sha);
     const matches = await Promise.all(runIds.map(async (runId) => {
         const location = {
             token: request.token,
@@ -189853,14 +189854,55 @@ async function downloadBaseDocumentation(request, client) {
             repositoryName: request.repo,
         };
         const artifacts = await client.listArtifacts(location);
-        const found = firstNamedArtifact(artifacts, documentationArtifactNames(request.baseSha));
+        const found = firstNamedArtifact(artifacts, documentationArtifactNames(sha));
         return found && { id: found.id, location };
     }));
-    const match = matches.find((candidate) => candidate !== undefined);
+    return matches.find((candidate) => candidate !== undefined);
+}
+/**
+ * Finds the docs of the first commit of a list that has them.
+ * @param request - The inputs that locate the docs artifacts.
+ * @param client - The GitHub calls that list runs and artifacts.
+ * @param shas - The commits to try, in order.
+ * @returns The artifact, its run and the commit it belongs to, or `undefined`.
+ * @example
+ * ```ts
+ * const found = await findFirst(request, client, ['abc', 'def']);
+ * ```
+ */
+async function findFirst(request, client, shas) {
+    const sha = shas.at(0);
+    if (sha === undefined) {
+        return undefined;
+    }
+    const found = await findDocumentation(request, client, sha);
+    return found === undefined
+        ? findFirst(request, client, shas.slice(1))
+        : { ...found, sha };
+}
+/**
+ * Finds the docs of the base commit in the successful push runs of the
+ * documentation workflow. A base commit without docs, such as a release commit
+ * that skips CI, falls back to the nearest ancestor that has them.
+ * @param request - The inputs that locate the docs artifacts.
+ * @param client - The GitHub calls that list runs and artifacts.
+ * @returns The folder that holds the base docs and the commit they belong to,
+ * or `null` when neither the base commit nor an ancestor has them.
+ * @example
+ * ```ts
+ * const base = await downloadBaseDocumentation(request, client);
+ * ```
+ */
+async function downloadBaseDocumentation(request, client) {
+    const found = await findFirst(request, client, [request.baseSha]);
+    const match = found ??
+        (await findFirst(request, client, await client.listAncestorShas(request, request.baseSha)));
     if (match === undefined) {
         return null;
     }
-    return fetchArtifact(client, match.id, path$2.join(request.workDir, 'base'), match.location);
+    const { sha, ...artifactMatch } = match;
+    const folder = await fetchArtifact(client, artifactMatch.id, path$2.join(request.workDir, 'base'), artifactMatch.location);
+    return { folder, sha };
 }
 /**
  * Downloads the docs of the pull request's base and head commits. The base
@@ -189884,7 +189926,9 @@ async function downloadDocumentation(request, client = createDocumentationClient
         throw new Error(`No docs artifact named docs-${request.headSha} was found in this run. Upload the docs with the ${request.workflow} workflow first.`);
     }
     const head = await fetchArtifact(client, headArtifact.id, path$2.join(request.workDir, 'head'));
-    return { base, head };
+    return base === null
+        ? { base: null, head }
+        : { base: base.folder, baseDocsSha: base.sha, head };
 }
 /**
  * Picks the runs that a push started and that succeeded. The runs are filtered
@@ -189921,6 +189965,15 @@ function createDocumentationClient(token) {
                 per_page: RUNS_TO_SEARCH,
             });
             return successfulPushRunIds(data.workflow_runs);
+        },
+        async listAncestorShas(request, sha) {
+            const { data } = await octokit.rest.repos.listCommits({
+                owner: request.owner,
+                repo: request.repo,
+                sha,
+                per_page: ANCESTORS_TO_SEARCH + 1,
+            });
+            return data.map((commit) => commit.sha).filter((found) => found !== sha);
         },
         async listArtifacts(location) {
             const { artifacts } = await client.listArtifacts(location === undefined ? undefined : { findBy: location });
@@ -191887,8 +191940,17 @@ async function run(ghCtx = createContext(), steps = DEFAULT_STEPS) {
             workDir,
         });
         if (documentation.base === null) {
-            warning(`No docs artifact for the base commit ${baseSha} was found, so nothing was compared.`);
+            const message = `No docs artifact was found for the base commit ${baseSha} or for any of its nearest ancestors, so nothing was compared and this check proves nothing. Make sure the ${getInput('workflow') || 'docs.yml'} workflow runs on pushes to the base branch and uploads docs-<sha>. This is expected only for the pull request that adds the docs workflow.`;
+            warning(message);
+            await summary
+                .addRaw(`> **Warning:** ${message}\n`)
+                .write()
+                .catch(() => undefined);
             return;
+        }
+        const comparedSha = documentation.baseDocsSha ?? baseSha;
+        if (comparedSha !== baseSha) {
+            notice(`The base commit ${baseSha} has no docs artifact, so the docs of its ancestor ${comparedSha} were compared instead. Changes merged between the two may be reported again.`);
         }
         const subfolder = getInput('path') || '.';
         const sourceRoot = getInput('source-root');
@@ -191904,7 +191966,7 @@ async function run(ghCtx = createContext(), steps = DEFAULT_STEPS) {
             token,
             owner: ghCtx.repo.owner,
             repo: ghCtx.repo.repo,
-            sha: baseSha,
+            sha: comparedSha,
         });
         const exitCode = await steps.checkBreakingChanges({
             binary,
@@ -191922,7 +191984,7 @@ async function run(ghCtx = createContext(), steps = DEFAULT_STEPS) {
         });
         reportOutcome(exitCode);
         if (exitCode === 0 || exitCode === 1) {
-            await writeSummary(steps, workDir, ghCtx.repo, { headSha, baseSha }, { head: files, base: baseFiles });
+            await writeSummary(steps, workDir, ghCtx.repo, { headSha, baseSha: comparedSha }, { head: files, base: baseFiles });
         }
     }
     catch (error) {
