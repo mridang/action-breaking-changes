@@ -77,18 +77,18 @@ None
 
 The action reads the HTML or JSON that one documentation tool wrote for each language.
 
-| Language | Documentation tool |
-|---|---|
-| Java | javadoc |
-| .NET | DocFX |
-| PHP | phpDocumentor |
-| Python | mkdocstrings-python or pdoc 15 |
-| Ruby | YARD or RDoc |
-| TypeScript | TypeDoc |
-| Go | pkgsite or gopages |
-| Rust | cargo doc |
-| Swift | DocC |
-| Dart | dart doc |
+| Language   | Documentation tool             |
+| ---------- | ------------------------------ |
+| Java       | javadoc                        |
+| .NET       | DocFX                          |
+| PHP        | phpDocumentor                  |
+| Python     | mkdocstrings-python or pdoc 15 |
+| Ruby       | YARD or RDoc                   |
+| TypeScript | TypeDoc                        |
+| Go         | pkgsite or gopages             |
+| Rust       | cargo doc                      |
+| Swift      | DocC                           |
+| Dart       | dart doc                       |
 
 If the documentation was built with another tool, such as Sphinx, Doxygen or MkDocs without the Python handler, the action cannot read it. The job then fails with the error "Unable to parse the documentation", because a check that cannot read the documentation cannot find breaking changes. Build the documentation with one of the tools above.
 
