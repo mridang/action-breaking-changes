@@ -701,7 +701,22 @@ describe('run without a language input', () => {
     );
   });
 
-  test.each([[{ language: 'Kotlin' }], [{ language: null }], [undefined]])(
+  test('names the reported language when it may be unsupported', async () => {
+    const output = await runAction(
+      withoutInput('language'),
+      buildSteps(),
+      buildContext('pull_request', {
+        pull_request: PULL_REQUEST,
+        repository: { language: 'Scala' },
+      }),
+    );
+
+    expect(output).toContain(
+      'GitHub reports this repository as Scala, which may not be supported.',
+    );
+  });
+
+  test.each([[{ language: null }], [undefined]])(
     'fails when no language is set and the repository is %j',
     async (repository) => {
       const output = await runAction(
