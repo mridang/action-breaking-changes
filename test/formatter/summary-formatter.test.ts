@@ -311,4 +311,35 @@ describe('SummaryFormatter links to the base commit', () => {
     expect(report).toContain('/blob/def456/src/client.ts#L12');
     expect(report).not.toContain('/blob/abc123/');
   });
+
+  test('cuts a long before and after value to a fixed length', () => {
+    const before = 'x'.repeat(500);
+    const after = 'y'.repeat(500);
+
+    const summary = format([
+      finding({
+        change: 'return-type.changed',
+        before,
+        after,
+        message: `The method f now returns ${after}, not ${before}. Code that expects ${before} fails.`,
+      }),
+    ]);
+
+    expect(summary).toContain(
+      `now returns ${'y'.repeat(120)}…, not ${'x'.repeat(120)}…. Code that expects`,
+    );
+    expect(summary).not.toContain('x'.repeat(121));
+  });
+
+  test('keeps a short before and after value whole', () => {
+    const summary = format([
+      finding({
+        before: 'string',
+        after: 'number',
+        message: 'The function f now returns number, not string.',
+      }),
+    ]);
+
+    expect(summary).toContain('now returns number, not string.');
+  });
 });
