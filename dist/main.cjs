@@ -191596,7 +191596,7 @@ const LANGUAGES = [
     'dart',
 ];
 /** The breakdance release installed when the `breakdance-version` input is empty. */
-const DEFAULT_BREAKDANCE_VERSION = '1.8.1';
+const DEFAULT_BREAKDANCE_VERSION = '1.8.3';
 /** The breakdance language for each repository language that GitHub reports. */
 const REPOSITORY_LANGUAGES = new Map([
     ['Java', 'java'],
