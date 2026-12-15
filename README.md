@@ -153,7 +153,7 @@ Each finding links to the file and line that declare the symbol. A symbol that w
 - **No breaking changes**: The check passes.
 - **Breaking change found**: The check fails with the message `Breaking change found.`, and each change is annotated on its file. GitHub keeps only the first 10 error annotations of a step, so when a pull request has more than 10 findings, the others have no annotation on the files tab. The action does not turn them into warnings, because GitHub also keeps only 10 warning annotations per step. The job summary and the log list every finding.
 - **The check could not run**: The check fails with the message `The check could not run.`, and the log shows why.
-- **No docs for the base commit**: The check passes with a warning, because there is nothing to compare against.
+- **No docs for the base commit**: The action looks at the 10 commits before the base commit and compares the docs of the nearest one that has them, and the log names that commit. This covers a release commit that skips CI. When none of them has docs, the check passes with a loud warning, because there is nothing to compare against and a failure would block the pull request that adds the docs workflow. Treat that warning as a failed check everywhere else.
 - **No docs for the head commit**: The check fails, because the docs workflow did not upload the documentation for the pull request.
 - **Events other than `pull_request`**: The action skips the comparison and emits a notice.
 
@@ -161,8 +161,8 @@ Each finding links to the file and line that declare the symbol. A symbol that w
 
 - **Linux only**: `breakdance` is published for Linux on `x64` and `arm64`. The action fails on macOS and Windows runners, so run it on `ubuntu-latest` or another Linux runner.
 - **Same run only**: The head commit's docs are read from the current workflow run. The docs job must therefore run in the same run as the pull request.
-- **Base docs must exist**: The base commit needs a successful push run of the docs workflow that uploaded its `docs-<sha>` artifact. Without it, the check passes with a warning and compares nothing.
-- **Release commits that skip CI**: A commit marked `[skip ci]` has no docs. A pull request based on such a commit compares nothing until the next push to `master` runs the docs workflow. This is not supported.
+- **Base docs must exist**: The base commit, or one of the 10 commits before it, needs a successful push run of the docs workflow that uploaded its `docs-<sha>` artifact. Without it, the check passes with a warning and compares nothing.
+- **Release commits that skip CI**: A commit marked `[skip ci]` has no docs, so the docs of the nearest earlier commit are used. Changes merged between the two can be reported again.
 
 ## Useful links
 

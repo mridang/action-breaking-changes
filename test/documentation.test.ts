@@ -93,6 +93,9 @@ function fakeClient(
 ): DocumentationClient {
   return {
     listRunIds: jest.fn<DocumentationClient['listRunIds']>(async () => [9]),
+    listAncestorShas: jest.fn<DocumentationClient['listAncestorShas']>(
+      async () => [],
+    ),
     listArtifacts: jest.fn<DocumentationClient['listArtifacts']>(
       async (location?: RunLocation): Promise<NamedArtifact[]> =>
         location === undefined
@@ -269,6 +272,62 @@ describe('downloadDocumentation', () => {
       );
 
       expect(documentation.base).toBeNull();
+    })());
+
+  test('falls back to the nearest ancestor of the base commit that has docs', async () =>
+    withTemporaryDir(async ({ tmp }) => {
+      const listRunIds = jest.fn<DocumentationClient['listRunIds']>(
+        async (_request, sha) => (sha === 'ancestor2' ? [9] : []),
+      );
+      const client = fakeClient({
+        listRunIds,
+        listAncestorShas: async () => ['ancestor1', 'ancestor2', 'ancestor3'],
+        listArtifacts: async (location?: RunLocation) =>
+          location === undefined
+            ? [{ id: 2, name: `docs-${HEAD_SHA}` }]
+            : [{ id: 5, name: 'docs-ancestor2' }],
+      });
+
+      const documentation = await downloadDocumentation(
+        buildRequest(tmp),
+        client,
+      );
+
+      expect(documentation.base).not.toBeNull();
+      expect(documentation.baseDocsSha).toBe('ancestor2');
+      expect(listRunIds).not.toHaveBeenCalledWith(
+        expect.anything(),
+        'ancestor3',
+      );
+    })());
+
+  test('uses the base commit itself when it has docs', async () =>
+    withTemporaryDir(async ({ tmp }) => {
+      const listAncestorShas = jest.fn<DocumentationClient['listAncestorShas']>(
+        async () => ['ancestor1'],
+      );
+
+      const documentation = await downloadDocumentation(
+        buildRequest(tmp),
+        fakeClient({ listAncestorShas }),
+      );
+
+      expect(documentation.baseDocsSha).toBe(BASE_SHA);
+      expect(listAncestorShas).not.toHaveBeenCalled();
+    })());
+
+  test('returns no base folder when neither the base commit nor an ancestor has docs', async () =>
+    withTemporaryDir(async ({ tmp }) => {
+      const documentation = await downloadDocumentation(
+        buildRequest(tmp),
+        fakeClient({
+          listRunIds: async () => [],
+          listAncestorShas: async () => ['ancestor1'],
+        }),
+      );
+
+      expect(documentation.base).toBeNull();
+      expect(documentation.baseDocsSha).toBeUndefined();
     })());
 
   test('fails when the current run has no head docs', async () =>
