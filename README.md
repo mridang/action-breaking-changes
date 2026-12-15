@@ -73,6 +73,25 @@ The `breaking-changes` job runs only on pull requests, after the documentation f
 
 None
 
+## Supported documentation tools
+
+The action reads the HTML or JSON that one documentation tool wrote for each language.
+
+| Language | Documentation tool |
+|---|---|
+| Java | javadoc |
+| .NET | DocFX |
+| PHP | phpDocumentor |
+| Python | mkdocstrings-python or pdoc 15 |
+| Ruby | YARD or RDoc |
+| TypeScript | TypeDoc |
+| Go | pkgsite or gopages |
+| Rust | cargo doc |
+| Swift | DocC |
+| Dart | dart doc |
+
+If the documentation was built with another tool, such as Sphinx, Doxygen or MkDocs without the Python handler, the action cannot read it. The job then fails with the error "Unable to parse the documentation", because a check that cannot read the documentation cannot find breaking changes. Build the documentation with one of the tools above.
+
 ## Getting file paths and lines
 
 Each finding links to the file and line that declare the symbol. A symbol that was removed links to the base commit, and every other symbol links to the head commit. A finding with no file is shown without a link. How much `breakdance` can find depends on how the docs were generated.
