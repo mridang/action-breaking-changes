@@ -191709,13 +191709,28 @@ function isLanguage(value) {
  * ```
  */
 function detectLanguage(repository) {
+    const reported = reportedLanguage(repository);
+    return reported === undefined
+        ? undefined
+        : REPOSITORY_LANGUAGES.get(reported);
+}
+/**
+ * Reads the main language that GitHub reports for the repository.
+ * @param repository - The `repository` object of the event payload.
+ * @returns The language name, or `undefined` when the payload has none.
+ * @example
+ * ```ts
+ * const reported = reportedLanguage({ language: 'Scala' }); // 'Scala'
+ * ```
+ */
+function reportedLanguage(repository) {
     if (typeof repository !== 'object' ||
         repository === null ||
         !('language' in repository) ||
         typeof repository.language !== 'string') {
         return undefined;
     }
-    return REPOSITORY_LANGUAGES.get(repository.language);
+    return repository.language;
 }
 /**
  * Reads the 'language' input, or detects the language from the repository when
@@ -191735,7 +191750,10 @@ function readLanguage(repository) {
     if (input === '') {
         const detected = detectLanguage(repository);
         if (detected === undefined) {
-            throw new Error(`Could not detect the language of this repository. Set the "language" input. ${supported}`);
+            const reported = reportedLanguage(repository);
+            throw new Error(reported === undefined
+                ? `Could not detect the language of this repository. Set the "language" input. ${supported}`
+                : `Could not detect a supported language: GitHub reports this repository as ${reported}, which may not be supported. Set the "language" input if the documented code is in another language. ${supported}`);
         }
         return detected;
     }
