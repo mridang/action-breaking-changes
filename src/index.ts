@@ -20,6 +20,7 @@ import {
   installBreakdance,
   readFindings,
   supportsRepoFiles,
+  supportsRepoFilesBase,
 } from './breakdance.js';
 import { SummaryFormatter } from './formatter/summary-formatter.js';
 import type { Finding } from './formatter/summary-formatter.js';
@@ -58,7 +59,7 @@ const LANGUAGES = [
 type Language = (typeof LANGUAGES)[number];
 
 /** The breakdance release installed when the `breakdance-version` input is empty. */
-const DEFAULT_BREAKDANCE_VERSION = '1.8.0';
+const DEFAULT_BREAKDANCE_VERSION = '1.8.1';
 
 /** The breakdance language for each repository language that GitHub reports. */
 const REPOSITORY_LANGUAGES = new Map<string, Language>([
@@ -350,21 +351,24 @@ function reportOutcome(exitCode: number): void {
  * @param steps - The steps that read the findings.
  * @param workDir - The folder the check ran in.
  * @param repository - The repository that the file links point into.
- * @param sha - The commit that the file links point at.
- * @param files - The files in the repository at `sha`, or undefined when they
- * could not be listed.
+ * @param shas - The head and base commits that the file links point at.
+ * @param files - The files in the repository at the head and base commits, or
+ * undefined when they could not be listed.
  * @returns A promise that resolves once the summary is written or skipped.
  * @example
  * ```ts
- * await writeSummary(steps, workDir, ghCtx.repo, headSha, files);
+ * await writeSummary(steps, workDir, ghCtx.repo, shas, files);
  * ```
  */
 async function writeSummary(
   steps: ActionSteps,
   workDir: string,
   repository: ActionContext['repo'],
-  sha: string,
-  files: ReadonlySet<string> | undefined,
+  shas: PullRequestShas,
+  files: {
+    head: ReadonlySet<string> | undefined;
+    base: ReadonlySet<string> | undefined;
+  },
 ): Promise<void> {
   try {
     const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
@@ -372,8 +376,10 @@ async function writeSummary(
       await (steps.readFindings ?? readFindings)(workDir),
       {
         repoUrl: `${server}/${repository.owner}/${repository.repo}`,
-        sha,
-        ...(files === undefined ? {} : { files }),
+        sha: shas.headSha,
+        baseSha: shas.baseSha,
+        ...(files.head === undefined ? {} : { files: files.head }),
+        ...(files.base === undefined ? {} : { baseFiles: files.base }),
       },
     );
     info('Summary content:');
@@ -446,6 +452,12 @@ export async function run(
       repo: ghCtx.repo.repo,
       sha: headSha,
     });
+    const baseFiles = await (steps.listFiles ?? listRepositoryFiles)({
+      token,
+      owner: ghCtx.repo.owner,
+      repo: ghCtx.repo.repo,
+      sha: baseSha,
+    });
     const exitCode = await steps.checkBreakingChanges({
       binary,
       language,
@@ -456,10 +468,19 @@ export async function run(
       ...(files === undefined || !supportsRepoFiles(version)
         ? {}
         : { repoFiles: files }),
+      ...(baseFiles === undefined || !supportsRepoFilesBase(version)
+        ? {}
+        : { repoFilesBase: baseFiles }),
     });
     reportOutcome(exitCode);
     if (exitCode === 0 || exitCode === 1) {
-      await writeSummary(steps, workDir, ghCtx.repo, headSha, files);
+      await writeSummary(
+        steps,
+        workDir,
+        ghCtx.repo,
+        { headSha, baseSha },
+        { head: files, base: baseFiles },
+      );
     }
   } catch (error) {
     setFailed(error instanceof Error ? error.message : String(error));

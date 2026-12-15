@@ -52,6 +52,11 @@ export interface Finding {
   file: string | null;
   /** The line in the file, if known. */
   line: number | null;
+  /**
+   * Which snapshot the file and line belong to: the head commit, or the base
+   * commit for a removed symbol. Null when there is no file.
+   */
+  side?: 'head' | 'base' | null;
   /** What happened and what it breaks, as a sentence. */
   message: string;
 }
@@ -67,6 +72,13 @@ export interface SummaryOptions {
    * linked. When omitted, every file is linked.
    */
   files?: ReadonlySet<string>;
+  /** The commit that links for removed symbols point at. */
+  baseSha?: string;
+  /**
+   * The files in the repository at `baseSha`. A removed symbol's file that is
+   * not in the set is not linked. When omitted, every file is linked.
+   */
+  baseFiles?: ReadonlySet<string>;
 }
 
 /**
@@ -198,9 +210,19 @@ export class SummaryFormatter implements ResultFormatter<SummaryOptions> {
    * line that declares it.
    */
   private link(
-    { file, line, symbol, namespace }: Finding,
-    { repoUrl, sha, files }: SummaryOptions,
+    { file, line, symbol, namespace, side }: Finding,
+    options: SummaryOptions,
   ): string {
+    const {
+      repoUrl,
+      sha: headSha,
+      files: headFiles,
+      baseSha,
+      baseFiles,
+    } = options;
+    const onBase = side === 'base';
+    const sha = onBase ? baseSha : headSha;
+    const files = onBase ? baseFiles : headFiles;
     const inside =
       namespace !== null && symbol.startsWith(namespace)
         ? symbol.slice(namespace.length)
@@ -208,7 +230,11 @@ export class SummaryFormatter implements ResultFormatter<SummaryOptions> {
     const name = this.code(
       SEPARATOR.test(inside) ? inside.replace(SEPARATOR, '') : symbol,
     );
-    if (file === null || (files !== undefined && !files.has(file))) {
+    if (
+      file === null ||
+      sha === undefined ||
+      (files !== undefined && !files.has(file))
+    ) {
       return name;
     }
     const anchor = line === null ? '' : `#L${line}`;

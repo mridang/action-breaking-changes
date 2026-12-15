@@ -232,3 +232,83 @@ describe('breaking change summary formatter', () => {
     );
   });
 });
+
+describe('SummaryFormatter links to the base commit', () => {
+  test('links a removed symbol to the base commit', () => {
+    const report = new SummaryFormatter().format([finding({ side: 'base' })], {
+      ...OPTIONS,
+      baseSha: 'def456',
+    });
+
+    expect(report).toContain(
+      '[`f`](https://example.com/repo/blob/def456/src/client.ts#L12)',
+    );
+  });
+
+  test('links a head side symbol to the head commit', () => {
+    const report = new SummaryFormatter().format([finding({ side: 'head' })], {
+      ...OPTIONS,
+      baseSha: 'def456',
+    });
+
+    expect(report).toContain('/blob/abc123/src/client.ts#L12');
+  });
+
+  test('checks a removed symbol against the base files, not the head files', () => {
+    const report = new SummaryFormatter().format([finding({ side: 'base' })], {
+      ...OPTIONS,
+      baseSha: 'def456',
+      files: new Set<string>(),
+      baseFiles: new Set(['src/client.ts']),
+    });
+
+    expect(report).toContain('/blob/def456/src/client.ts#L12');
+  });
+
+  test('renders a removed symbol that is not in the base files as plain code', () => {
+    const report = new SummaryFormatter().format([finding({ side: 'base' })], {
+      ...OPTIONS,
+      baseSha: 'def456',
+      files: new Set(['src/client.ts']),
+      baseFiles: new Set<string>(),
+    });
+
+    expect(report).not.toContain('](');
+  });
+
+  test('renders a removed symbol as plain code when there is no base commit', () => {
+    const report = new SummaryFormatter().format(
+      [finding({ side: 'base' })],
+      OPTIONS,
+    );
+
+    expect(report).not.toContain('](');
+  });
+
+  test('renders a symbol with no file as plain code', () => {
+    const report = new SummaryFormatter().format(
+      [finding({ file: null, line: null, side: null })],
+      OPTIONS,
+    );
+
+    expect(report).toContain('| Removed: `f` | ');
+    expect(report).not.toContain('](');
+  });
+
+  test('links the collapsed removed supertypes to the base commit', () => {
+    const report = new SummaryFormatter().format(
+      ['a', 'b', 'c', 'd'].map((name) =>
+        finding({
+          change: 'parent.removed',
+          symbol: `p.${name}`,
+          before: 'p.Base',
+          side: 'base',
+        }),
+      ),
+      { ...OPTIONS, baseSha: 'def456' },
+    );
+
+    expect(report).toContain('/blob/def456/src/client.ts#L12');
+    expect(report).not.toContain('/blob/abc123/');
+  });
+});

@@ -12,6 +12,7 @@ import {
   importSnapshot,
   readFindings,
   supportsRepoFiles,
+  supportsRepoFilesBase,
 } from '../src/breakdance.js';
 import { withTemporaryDir } from './helpers/with-temporary-dir.js';
 
@@ -232,6 +233,47 @@ describe('checkBreakingChanges', () => {
       );
     })());
 
+  test('writes the base files to a list and passes it as --repo-files-base', async () =>
+    withTemporaryDir(async ({ tmp }) => {
+      const { binary, logFile } = await writeFakeBinary(tmp, 0);
+
+      await checkBreakingChanges({
+        binary,
+        language: 'typescript',
+        base: path.join(tmp, 'base'),
+        head: path.join(tmp, 'head'),
+        workDir: tmp,
+        repoFiles: new Set(['src/new.ts']),
+        repoFilesBase: new Set(['src/old.ts', 'src/new.ts']),
+      });
+
+      const logged: unknown = JSON.parse(await readFile(logFile, 'utf8'));
+      const listFile = path.join(tmp, 'repo-files-base.txt');
+      expect(logged).toEqual(
+        expect.arrayContaining(['--repo-files-base', listFile]),
+      );
+      await expect(readFile(listFile, 'utf8')).resolves.toBe(
+        'src/new.ts\nsrc/old.ts\n',
+      );
+    })());
+
+  test('omits --repo-files-base when no list of base files is given', async () =>
+    withTemporaryDir(async ({ tmp }) => {
+      const { binary, logFile } = await writeFakeBinary(tmp, 0);
+
+      await checkBreakingChanges({
+        binary,
+        language: 'typescript',
+        base: path.join(tmp, 'base'),
+        head: path.join(tmp, 'head'),
+        workDir: tmp,
+        repoFiles: new Set(['src/new.ts']),
+      });
+
+      const logged: unknown = JSON.parse(await readFile(logFile, 'utf8'));
+      expect(logged).not.toContain('--repo-files-base');
+    })());
+
   test('omits --repo-files when no list of repository files is given', async () =>
     withTemporaryDir(async ({ tmp }) => {
       const { binary, logFile } = await writeFakeBinary(tmp, 0);
@@ -292,6 +334,21 @@ describe('supportsRepoFiles', () => {
     ['latest', false],
   ])('gives %s as %s', (version, expected) => {
     expect(supportsRepoFiles(version)).toBe(expected);
+  });
+});
+
+describe('supportsRepoFilesBase', () => {
+  test.each([
+    ['1.8.1', true],
+    ['1.8.2', true],
+    ['1.9.0', true],
+    ['2.0.0', true],
+    ['1.8.0', false],
+    ['1.7.9', false],
+    ['1.0.0', false],
+    ['latest', false],
+  ])('gives %s as %s', (version, expected) => {
+    expect(supportsRepoFilesBase(version)).toBe(expected);
   });
 });
 
