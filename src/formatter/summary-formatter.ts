@@ -30,6 +30,9 @@ const SHOWN_PARENTS = 3;
 /** The characters that separate the parts of a qualified type name. */
 const QUALIFIER = /[./:\\#]/u;
 
+/** The most characters of a before or after value that a row shows. */
+const MAX_VALUE_LENGTH = 120;
+
 interface ResultFormatter<TOptions> {
   format(findings: Finding[], options: TOptions): string;
 }
@@ -48,6 +51,8 @@ export interface Finding {
   symbol: string;
   /** The value before the change, such as the removed parent type. */
   before?: string | null;
+  /** The value after the change, such as the new return type. */
+  after?: string | null;
   /** The file that declares the symbol, if known. */
   file: string | null;
   /** The line in the file, if known. */
@@ -176,7 +181,23 @@ export class SummaryFormatter implements ResultFormatter<SummaryOptions> {
 
   /** One row for a single finding. */
   private row(finding: Finding, options: SummaryOptions): string {
-    return `| ${this.label(finding)}: ${this.link(finding, options)} | ${this.escape(finding.message)} |`;
+    return `| ${this.label(finding)}: ${this.link(finding, options)} | ${this.escape(this.shorten(finding))} |`;
+  }
+
+  /**
+   * The message with a long before or after value cut to a fixed length and an
+   * ellipsis, so a type that TypeScript infers does not fill the row.
+   */
+  private shorten({ message, before, after }: Finding): string {
+    return [before, after].reduce<string>((text, value) => {
+      const letters = Array.from(value ?? '');
+      return letters.length > MAX_VALUE_LENGTH
+        ? text.replaceAll(
+            value ?? '',
+            () => `${letters.slice(0, MAX_VALUE_LENGTH).join('')}…`,
+          )
+        : text;
+    }, message);
   }
 
   /** One row for the removed supertypes of one parent, the first three linked. */
