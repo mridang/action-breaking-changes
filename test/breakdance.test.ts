@@ -120,7 +120,7 @@ describe('importSnapshot', () => {
           path.join(tmp, 'a.db'),
         ),
       ).rejects.toThrow(
-        'breakdance could not import ./missing: error: no such folder',
+        'Unable to parse the documentation in ./missing, so breaking changes cannot be checked. breakdance said: error: no such folder.',
       );
     })());
 
@@ -135,7 +135,9 @@ describe('importSnapshot', () => {
           './nosnap',
           path.join(tmp, 'a.db'),
         ),
-      ).rejects.toThrow('breakdance could not import ./nosnap: done');
+      ).rejects.toThrow(
+        'Unable to parse the documentation in ./nosnap, so breaking changes cannot be checked. breakdance said: done.',
+      );
     })());
 });
 
@@ -317,7 +319,7 @@ describe('checkBreakingChanges', () => {
           head: path.join(tmp, 'head'),
           workDir: tmp,
         }),
-      ).rejects.toThrow('breakdance could not import');
+      ).rejects.toThrow('Unable to parse the documentation');
       await expect(readFile(logFile, 'utf8')).rejects.toThrow();
     })());
 });

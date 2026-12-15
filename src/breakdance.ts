@@ -181,7 +181,7 @@ export async function importSnapshot(
   const match = SNAPSHOT_PATTERN.exec(result.stdout);
   if (result.exitCode !== 0 || match === null) {
     throw new Error(
-      `breakdance could not import ${input}: ${result.stderr.trim() || result.stdout.trim()}`,
+      `Unable to parse the documentation in ${input}, so breaking changes cannot be checked. breakdance said: ${result.stderr.trim() || result.stdout.trim()}. The README lists the documentation tools that are supported.`,
     );
   }
   return match[1];
