@@ -131,7 +131,8 @@ Each finding links to the file and line that declare the symbol. A symbol that w
 
 - **TypeScript**: One `typedoc` run over a monorepo with `entryPointStrategy: packages` and `--basePath .` gives every finding the right file and line, grouped by package name in the summary, and needs no `source-root`. Leave the input empty for this layout. Use `source-root` only when the docs describe a single package that sits in a subfolder, together with `--basePath .`. Otherwise the paths are ambiguous and findings have no file. A symbol that one package re-exports links to the declaring file, not to the index. A removed symbol is annotated at line 0 of its file, because the line in the base commit has no meaning at the head commit.
 - **DocFX**: The repository needs a git remote or `_gitContribute`, and `_disableGitFeatures` must not be set. Otherwise findings have no file.
-- **Python (pdoc)**: Findings have a file but never a line number.
+- **Python (mkdocstrings-python)**: Set `show_source: true` in the handler options. The pages then carry the source path of each object, and without it no finding has a file. Set `show_if_no_docstring: true` as well, because mkdocstrings hides a member without a docstring by default, so a changed field value or a removed field is not seen. In one repository this turned 9 findings into 18. The pages carry no line numbers, so a link goes to the file only. When `mkdocs` runs from the checkout folder with the repository root as its search path, the pages print the folder name in front of a top-level module, such as `my-aws/compute.py`, and the action matches that to `compute.py` in the repository root.
+- **Python (pdoc)**: Findings have a file but never a line number. The package must be importable when `pdoc` runs, so a Django app needs `django.setup()` before it, for example with a small script that calls it and then runs `pdoc`. This is a limit of `pdoc`, not of the action.
 - **Dart**: A finding has a file only when `dartdoc` links to the source. Set `dartdoc: linkToSource` (not `linkTo`) in each package's `dartdoc_options.yaml` with a `uriTemplate` such as `https://github.com/<owner>/<repo>/blob/%r%/%f%#L%l%`, and replace `%r%` with the head commit sha before `dart doc` runs, because `dartdoc` fails without a revision. In a monorepo, set `root` to the repository root, such as `root: '../..'` for `packages/<name>/dartdoc_options.yaml`, otherwise the links lose the `packages/<name>/` prefix. Set `source-root` to `packages/<name>` and run the action once for each package.
 - **Rust**: Run `cargo doc --no-deps --workspace --lib --locked`, then `tar -cf docs-<sha>.tar -C target/doc .`, so that the crate folders sit at the root of the artifact and no `path` is needed. A workspace with several library crates gives one package per crate and module in the summary. A crate with only a binary (`src/main.rs` and no `lib.rs`) needs `--document-private-items` instead of `--lib`, because `cargo doc` otherwise writes no API for it. A removed struct field, enum variant or constant links to the file without a line, because rustdoc carries no source line for them. A module that one crate re-exports from another is listed under both crates.
 
@@ -145,7 +146,7 @@ Each finding links to the file and line that declare the symbol. A symbol that w
   ```
 
 - **Go**: Generate the docs with `gopages` and put its output at the root of the artifact: run `go run github.com/johnstarich/go/gopages@v0.1.29 -out build/docs`, then `tar -cf docs-<sha>.tar -C build/docs .`. Packages under `internal/` and `package main` are not part of the compared API, so a module that keeps its code under `internal/` and exposes one small public package gets findings only for that package. A constant gets no link when its package folder holds several non-test Go files, and a struct field links to the file without a line, because `gopages` writes no source line for either. A removed struct also lists each of its methods as its own row, so one removed type can fill the summary.
-- **PHP**: `phpDocumentor` prefers docblock types, so a native type change is reported only when the `@param` or `@return` docblock changes too. Classes marked `@internal` are left out of the docs, so changes to them are not seen.
+- **PHP**: `phpDocumentor` skips a PHP script that has no `.php` extension, and prints "Your documentationset seems to be empty!" when nothing else is left. Give the script a `.php` extension, or leave it out of the documented files. `phpDocumentor` prefers docblock types, so a native type change is reported only when the `@param` or `@return` docblock changes too. Classes marked `@internal` are left out of the docs, so changes to them are not seen.
 - **Private repositories**: The token also needs `contents: read`, otherwise the file list cannot be fetched, links are kept unchecked and DocFX paths can be wrong.
 
 ## Results
@@ -153,7 +154,7 @@ Each finding links to the file and line that declare the symbol. A symbol that w
 - **No breaking changes**: The check passes.
 - **Breaking change found**: The check fails with the message `Breaking change found.`, and each change is annotated on its file. GitHub keeps only the first 10 error annotations of a step, so when a pull request has more than 10 findings, the others have no annotation on the files tab. The action does not turn them into warnings, because GitHub also keeps only 10 warning annotations per step. The job summary and the log list every finding.
 - **The check could not run**: The check fails with the message `The check could not run.`, and the log shows why.
-- **No docs for the base commit**: The check passes with a warning, because there is nothing to compare against.
+- **No docs for the base commit**: The action looks at the 10 commits before the base commit and compares the docs of the nearest one that has them, and the log names that commit. This covers a release commit that skips CI. When none of them has docs, the check passes with a loud warning, because there is nothing to compare against and a failure would block the pull request that adds the docs workflow. Treat that warning as a failed check everywhere else.
 - **No docs for the head commit**: The check fails, because the docs workflow did not upload the documentation for the pull request.
 - **Events other than `pull_request`**: The action skips the comparison and emits a notice.
 
@@ -161,8 +162,8 @@ Each finding links to the file and line that declare the symbol. A symbol that w
 
 - **Linux only**: `breakdance` is published for Linux on `x64` and `arm64`. The action fails on macOS and Windows runners, so run it on `ubuntu-latest` or another Linux runner.
 - **Same run only**: The head commit's docs are read from the current workflow run. The docs job must therefore run in the same run as the pull request.
-- **Base docs must exist**: The base commit needs a successful push run of the docs workflow that uploaded its `docs-<sha>` artifact. Without it, the check passes with a warning and compares nothing.
-- **Release commits that skip CI**: A commit marked `[skip ci]` has no docs. A pull request based on such a commit compares nothing until the next push to `master` runs the docs workflow. This is not supported.
+- **Base docs must exist**: The base commit, or one of the 10 commits before it, needs a successful push run of the docs workflow that uploaded its `docs-<sha>` artifact. Without it, the check passes with a warning and compares nothing.
+- **Release commits that skip CI**: A commit marked `[skip ci]` has no docs, so the docs of the nearest earlier commit are used. Changes merged between the two can be reported again.
 
 ## Useful links
 
