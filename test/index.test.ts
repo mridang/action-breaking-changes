@@ -178,7 +178,7 @@ const DEFAULT_INPUTS = {
   'github-token': 'token',
   workflow: 'docs.yml',
   path: '.',
-  'breakdance-version': '1.8.0',
+  'breakdance-version': '1.8.1',
 };
 
 beforeEach(() => {
@@ -340,7 +340,7 @@ describe('run', () => {
     expect(installBreakdance).toHaveBeenCalledWith('1.5.3', expect.any(String));
   });
 
-  test('installs breakdance 1.8.0 when no version is set', async () => {
+  test('installs breakdance 1.8.1 when no version is set', async () => {
     const installBreakdance = jest.fn<ActionSteps['installBreakdance']>(
       async () => '/bin/breakdance',
     );
@@ -349,7 +349,7 @@ describe('run', () => {
       buildSteps({ installBreakdance }),
     );
 
-    expect(installBreakdance).toHaveBeenCalledWith('1.8.0', expect.any(String));
+    expect(installBreakdance).toHaveBeenCalledWith('1.8.1', expect.any(String));
   });
 
   test('warns and succeeds when the base commit has no docs', async () => {
@@ -479,7 +479,91 @@ describe('run with the files at the head commit', () => {
     });
   });
 
-  test('lists the files once, before the breakdance check runs', async () => {
+  test('lists the files at the base commit with the action token', async () => {
+    const listFiles = jest.fn<NonNullable<ActionSteps['listFiles']>>(
+      async () => undefined,
+    );
+
+    await runAction(DEFAULT_INPUTS, buildSteps({ listFiles }));
+
+    expect(listFiles).toHaveBeenCalledWith({
+      token: 'token',
+      owner: 'octo',
+      repo: 'action',
+      sha: 'basesha',
+    });
+  });
+
+  test('passes the files at the base commit to the check as repoFilesBase', async () => {
+    const checkBreakingChanges = jest.fn<ActionSteps['checkBreakingChanges']>(
+      async () => 0,
+    );
+
+    await runAction(
+      DEFAULT_INPUTS,
+      buildSteps({
+        checkBreakingChanges,
+        listFiles: async () => new Set(['src/here.ts']),
+      }),
+    );
+
+    expect(checkBreakingChanges).toHaveBeenCalledWith(
+      expect.objectContaining({ repoFilesBase: new Set(['src/here.ts']) }),
+    );
+  });
+
+  test('omits the base files from the check when they cannot be listed', async () => {
+    const checkBreakingChanges = jest.fn<ActionSteps['checkBreakingChanges']>(
+      async () => 0,
+    );
+
+    await runAction(
+      DEFAULT_INPUTS,
+      buildSteps({ checkBreakingChanges, listFiles: async () => undefined }),
+    );
+
+    expect(checkBreakingChanges.mock.calls[0][0]).not.toHaveProperty(
+      'repoFilesBase',
+    );
+  });
+
+  test('omits the base files from the check before breakdance 1.8.1', async () => {
+    const checkBreakingChanges = jest.fn<ActionSteps['checkBreakingChanges']>(
+      async () => 0,
+    );
+
+    await runAction(
+      { ...DEFAULT_INPUTS, 'breakdance-version': '1.8.0' },
+      buildSteps({
+        checkBreakingChanges,
+        listFiles: async () => new Set(['src/here.ts']),
+      }),
+    );
+
+    expect(checkBreakingChanges.mock.calls[0][0]).toHaveProperty('repoFiles');
+    expect(checkBreakingChanges.mock.calls[0][0]).not.toHaveProperty(
+      'repoFilesBase',
+    );
+  });
+
+  test('links a removed symbol to the base commit', async () => {
+    await runAction(
+      DEFAULT_INPUTS,
+      buildSteps({
+        readFindings: async () => [
+          { ...summaryFinding('src/old.ts'), side: 'base' },
+        ],
+        listFiles: async ({ sha }) =>
+          new Set(sha === 'basesha' ? ['src/old.ts'] : []),
+      }),
+    );
+
+    expect(readFileSync(summaryFile, 'utf8')).toContain(
+      '/blob/basesha/src/old.ts#L3',
+    );
+  });
+
+  test('lists the files once per commit, before the breakdance check runs', async () => {
     const listFiles = jest.fn<NonNullable<ActionSteps['listFiles']>>(
       async () => new Set(['src/here.ts']),
     );
@@ -492,8 +576,8 @@ describe('run with the files at the head commit', () => {
       buildSteps({ listFiles, checkBreakingChanges }),
     );
 
-    expect(listFiles).toHaveBeenCalledTimes(1);
-    expect(listFiles.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(listFiles).toHaveBeenCalledTimes(2);
+    expect(listFiles.mock.invocationCallOrder[1]).toBeLessThan(
       checkBreakingChanges.mock.invocationCallOrder[0],
     );
   });
