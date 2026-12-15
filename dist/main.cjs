@@ -191423,6 +191423,8 @@ const PARENT_REMOVED = 'parent.removed';
 const SHOWN_PARENTS = 3;
 /** The characters that separate the parts of a qualified type name. */
 const QUALIFIER = /[./:\\#]/u;
+/** The most characters of a before or after value that a row shows. */
+const MAX_VALUE_LENGTH = 120;
 /**
  * Orders findings by file, then line, then symbol.
  * @param a - The first finding.
@@ -191502,7 +191504,19 @@ class SummaryFormatter {
     }
     /** One row for a single finding. */
     row(finding, options) {
-        return `| ${this.label(finding)}: ${this.link(finding, options)} | ${this.escape(finding.message)} |`;
+        return `| ${this.label(finding)}: ${this.link(finding, options)} | ${this.escape(this.shorten(finding))} |`;
+    }
+    /**
+     * The message with a long before or after value cut to a fixed length and an
+     * ellipsis, so a type that TypeScript infers does not fill the row.
+     */
+    shorten({ message, before, after }) {
+        return [before, after].reduce((text, value) => {
+            const letters = Array.from(value ?? '');
+            return letters.length > MAX_VALUE_LENGTH
+                ? text.replaceAll(value ?? '', () => `${letters.slice(0, MAX_VALUE_LENGTH).join('')}…`)
+                : text;
+        }, message);
     }
     /** One row for the removed supertypes of one parent, the first three linked. */
     collapsedRow(group, options) {
