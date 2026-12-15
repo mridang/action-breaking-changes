@@ -48,7 +48,7 @@ inputs:
       The breakdance release to install from GitHub, without the leading
       `v`.
     required: false
-    default: 1.8.1
+    default: 1.8.3
 
   github-token:
     description: >
