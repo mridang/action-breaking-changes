@@ -92,24 +92,66 @@ The action reads the HTML or JSON that one documentation tool wrote for each lan
 
 If the documentation was built with another tool, such as Sphinx, Doxygen or MkDocs without the Python handler, the action cannot read it. The job then fails with the error "Unable to parse the documentation", because a check that cannot read the documentation cannot find breaking changes. Build the documentation with one of the tools above.
 
+Scala and other JVM languages are not supported, so scaladoc and Dokka output cannot be read. If GitHub reports the repository's language as one of them and the `language` input is empty, the job fails with a message that names the reported language. Setting `language: java` does not help, because breakdance finds no javadoc class pages and the job fails.
+
 ## Getting file paths and lines
 
 Each finding links to the file and line that declare the symbol. A symbol that was removed links to the base commit, and every other symbol links to the head commit. A finding with no file is shown without a link. How much `breakdance` can find depends on how the docs were generated.
 
-- **Java**: Run `javadoc` with `-linksource`. Without it, findings have a file but no line. An anchor can land one line early, on an annotation directly above a method.
-- **Swift**: Pass `--source-service github --source-service-base-url https://github.com/<owner>/<repo>/blob/<sha> --checkout-path <repo>` to `docc`. Without them, findings have no file. Build the base docs with the same flags as the head docs, or removed symbols get no file. DocC does not expose constant values, so constant changes are not reported.
-- **TypeScript monorepo**: Run `typedoc` with `--basePath .` and set the `source-root` input to the package folder. Otherwise the paths are ambiguous and findings have no file.
+- **Java**: Run `javadoc` with `-linksource`, so that links and annotations can point at real source lines. Without it, findings have a file but no line. An anchor can land one line early, on an annotation directly above a method. Upload the javadoc output folder as the root of `docs-<sha>.tar`. For an Android or library project whose dependencies are not on the classpath, add `--ignore-source-errors`, otherwise `javadoc` stops with `cannot find symbol` and uploads nothing. A type that `javadoc` cannot resolve is shown unqualified in the summary, such as `JSONArray` and not `org.json.JSONArray`. A removed class also lists each of its members as its own row.
+
+  ```yaml
+  - name: Generate the API docs
+    run: javadoc -quiet -Xdoclint:none -linksource --ignore-source-errors -encoding UTF-8 -d build/docs @build/sources.txt
+
+  - name: Upload the docs
+    uses: actions/upload-artifact@v7
+    with:
+      name: docs-${{ github.event.pull_request.head.sha || github.sha }}.tar
+      path: build/docs
+      archive: false
+  ```
+
+- **Swift**: Pass `--source-service github --source-service-base-url https://github.com/<owner>/<repo>/blob/<sha> --checkout-path <repo>` to `docc`. Without them, findings have no file. Build the base docs with the same flags as the head docs, or removed symbols get no file. DocC does not expose constant values, so constant changes are not reported. When the Swift package sits in a subfolder, such as `Packages/IPWidgetKit`, `--checkout-path` must still be the root of the repository. When the swift-docc-plugin builds several targets into one output path, it writes one archive per target, so set `path` to `<Target>.doccarchive/data` and run the action once for each target, for example with a matrix. If the package imports Apple frameworks such as MapKit or WidgetKit, run `generate-docs` on a macOS runner and keep `breaking-changes` on Linux.
+
+  ```yaml
+  breaking-changes:
+    needs: generate-docs
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [IPResolver, NetworkMonitoring]
+    steps:
+      - uses: mridang/action-breaking-changes@v1
+        with:
+          language: swift
+          path: ${{ matrix.target }}.doccarchive/data
+  ```
+
+- **TypeScript**: One `typedoc` run over a monorepo with `entryPointStrategy: packages` and `--basePath .` gives every finding the right file and line, grouped by package name in the summary, and needs no `source-root`. Leave the input empty for this layout. Use `source-root` only when the docs describe a single package that sits in a subfolder, together with `--basePath .`. Otherwise the paths are ambiguous and findings have no file. A symbol that one package re-exports links to the declaring file, not to the index. A removed symbol is annotated at line 0 of its file, because the line in the base commit has no meaning at the head commit.
 - **DocFX**: The repository needs a git remote or `_gitContribute`, and `_disableGitFeatures` must not be set. Otherwise findings have no file.
 - **Python (pdoc)**: Findings have a file but never a line number.
-- **Dart**: A finding has a file only when `dartdoc` links to the source. Set `dartdoc: linkToSource` (not `linkTo`) in each package's `dartdoc_options.yaml` with a `uriTemplate` such as `https://github.com/<owner>/<repo>/blob/%r%/%f%#L%l%`, and replace `%r%` with the head commit sha before `dart doc` runs, because `dartdoc` fails without a revision.
-- **Go**: A constant may have no file.
+- **Dart**: A finding has a file only when `dartdoc` links to the source. Set `dartdoc: linkToSource` (not `linkTo`) in each package's `dartdoc_options.yaml` with a `uriTemplate` such as `https://github.com/<owner>/<repo>/blob/%r%/%f%#L%l%`, and replace `%r%` with the head commit sha before `dart doc` runs, because `dartdoc` fails without a revision. In a monorepo, set `root` to the repository root, such as `root: '../..'` for `packages/<name>/dartdoc_options.yaml`, otherwise the links lose the `packages/<name>/` prefix. Set `source-root` to `packages/<name>` and run the action once for each package.
+- **Rust**: Run `cargo doc --no-deps --workspace --lib --locked`, then `tar -cf docs-<sha>.tar -C target/doc .`, so that the crate folders sit at the root of the artifact and no `path` is needed. A workspace with several library crates gives one package per crate and module in the summary. A crate with only a binary (`src/main.rs` and no `lib.rs`) needs `--document-private-items` instead of `--lib`, because `cargo doc` otherwise writes no API for it. A removed struct field, enum variant or constant links to the file without a line, because rustdoc carries no source line for them. A module that one crate re-exports from another is listed under both crates.
+
+  ```yaml
+  - name: Generate the API docs
+    run: |
+      cargo doc --no-deps --workspace --lib --locked
+      tar -cf "docs-${SHA}.tar" -C target/doc .
+    env:
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  ```
+
+- **Go**: Generate the docs with `gopages` and put its output at the root of the artifact: run `go run github.com/johnstarich/go/gopages@v0.1.29 -out build/docs`, then `tar -cf docs-<sha>.tar -C build/docs .`. Packages under `internal/` and `package main` are not part of the compared API, so a module that keeps its code under `internal/` and exposes one small public package gets findings only for that package. A constant gets no link when its package folder holds several non-test Go files, and a struct field links to the file without a line, because `gopages` writes no source line for either. A removed struct also lists each of its methods as its own row, so one removed type can fill the summary.
 - **PHP**: `phpDocumentor` prefers docblock types, so a native type change is reported only when the `@param` or `@return` docblock changes too. Classes marked `@internal` are left out of the docs, so changes to them are not seen.
 - **Private repositories**: The token also needs `contents: read`, otherwise the file list cannot be fetched, links are kept unchecked and DocFX paths can be wrong.
 
 ## Results
 
 - **No breaking changes**: The check passes.
-- **Breaking change found**: The check fails with the message `Breaking change found.`, and each change is annotated on its file.
+- **Breaking change found**: The check fails with the message `Breaking change found.`, and each change is annotated on its file. GitHub keeps only the first 10 error annotations of a step, so when a pull request has more than 10 findings, the others have no annotation on the files tab. The action does not turn them into warnings, because GitHub also keeps only 10 warning annotations per step. The job summary and the log list every finding.
 - **The check could not run**: The check fails with the message `The check could not run.`, and the log shows why.
 - **No docs for the base commit**: The check passes with a warning, because there is nothing to compare against.
 - **No docs for the head commit**: The check fails, because the docs workflow did not upload the documentation for the pull request.
