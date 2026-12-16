@@ -44,7 +44,6 @@ interface ResultFormatter<TOptions> {
 }
 
 /** How closely a finding's file and line locate its symbol. */
-type Precision = 'exact' | 'enclosing' | 'file';
 
 /** The parts of one finding, as breakdance's `json` reporter prints it, that are used here. */
 export interface Finding {
@@ -76,7 +75,7 @@ export interface Finding {
    * type that encloses it, or only its file. Older breakdance releases leave
    * it out, as does a finding with no file.
    */
-  precision?: Precision | null;
+  precision?: 'exact' | 'enclosing' | 'file' | null;
   /** What happened and what it breaks, as a sentence. */
   message: string;
 }
