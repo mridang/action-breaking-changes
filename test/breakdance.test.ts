@@ -1,5 +1,5 @@
 /**
- * @file Tests for the breakdance runner and asset naming. The runner tests
+ * @file Tests for the breakdance runner. The runner tests
  * call a stand-in binary written to a temporary folder, so no breakdance
  * release is downloaded.
  */
@@ -7,7 +7,6 @@ import { chmod, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, test } from '@jest/globals';
 import {
-  breakdanceAssetName,
   checkBreakingChanges,
   importSnapshot,
   readFindings,
@@ -73,30 +72,6 @@ async function writeFakeBinary(
   );
   return { binary, logFile };
 }
-
-describe('breakdanceAssetName', () => {
-  test('maps linux x64 to the amd64 release asset', () => {
-    expect(breakdanceAssetName('linux', 'x64')).toBe('breakdance-linux-amd64');
-  });
-
-  test('maps linux arm64 to the arm64 release asset', () => {
-    expect(breakdanceAssetName('linux', 'arm64')).toBe(
-      'breakdance-linux-arm64',
-    );
-  });
-
-  test('refuses platforms other than linux', () => {
-    expect(() => breakdanceAssetName('darwin', 'arm64')).toThrow(
-      'breakdance is only released for Linux, but this runner is darwin.',
-    );
-  });
-
-  test('refuses architectures that are not released', () => {
-    expect(() => breakdanceAssetName('linux', 'ppc64')).toThrow(
-      'breakdance is not released for the ppc64 architecture on Linux.',
-    );
-  });
-});
 
 describe('importSnapshot', () => {
   test('returns the snapshot id that ir import prints', async () =>

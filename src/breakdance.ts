@@ -1,24 +1,14 @@
 /**
- * @file Installs the breakdance binary from its GitHub release and runs its IR
- * import and check commands over two folders of documentation.
+ * @file Runs the IR import and check commands of breakdance over two folders
+ * of documentation.
  */
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { exec, getExecOutput } from '@actions/exec';
-import { downloadTool } from '@actions/tool-cache';
 import type { Finding } from './formatter/summary-formatter.js';
-
-/** The release asset suffix for each supported Linux CPU architecture. */
-const ARCHITECTURES = new Map([
-  ['x64', 'amd64'],
-  ['arm64', 'arm64'],
-]);
 
 /** Matches the snapshot id that `ir import` prints on its own line. */
 const SNAPSHOT_PATTERN = /^snapshot (\d+)$/mu;
-
-/** The file mode that makes the downloaded binary executable. */
-const EXECUTABLE_MODE = 0o755;
 
 /** The file that `ir check` writes its findings to, inside the work folder. */
 const FINDINGS_FILE = 'findings.json';
@@ -100,57 +90,6 @@ export function supportsRepoFilesBase(version: string): boolean {
     return major > sinceMajor;
   }
   return minor === sinceMinor ? patch >= sincePatch : minor > sinceMinor;
-}
-
-/**
- * Builds the release asset name for the runner's platform.
- * @param platform - The operating system name as Node reports it.
- * @param arch - The CPU architecture as Node reports it.
- * @returns The name of the breakdance release asset.
- * @throws {Error} If breakdance is not published for the platform or the
- * architecture.
- * @example
- * ```ts
- * // Returns 'breakdance-linux-amd64'.
- * const asset = breakdanceAssetName('linux', 'x64');
- * ```
- */
-export function breakdanceAssetName(platform: string, arch: string): string {
-  if (platform !== 'linux') {
-    throw new Error(
-      `breakdance is only released for Linux, but this runner is ${platform}.`,
-    );
-  }
-  const suffix = ARCHITECTURES.get(arch);
-  if (suffix === undefined) {
-    throw new Error(
-      `breakdance is not released for the ${arch} architecture on Linux.`,
-    );
-  }
-  return `breakdance-linux-${suffix}`;
-}
-
-/**
- * Downloads the breakdance release binary and makes it executable.
- * @param version - The breakdance release version, without a leading `v`.
- * @param workDir - The folder that receives the binary.
- * @returns The path of the executable binary.
- * @throws {Error} If the platform is unsupported or the download fails.
- * @example
- * ```ts
- * const binary = await installBreakdance('1.8.1', '/tmp/work');
- * ```
- */
-export async function installBreakdance(
-  version: string,
-  workDir: string,
-): Promise<string> {
-  const asset = breakdanceAssetName(process.platform, process.arch);
-  const url = `https://github.com/mridang/breakdance/releases/download/v${version}/${asset}`;
-  await mkdir(workDir, { recursive: true });
-  const binary = await downloadTool(url, path.join(workDir, asset));
-  await chmod(binary, EXECUTABLE_MODE);
-  return binary;
 }
 
 /**

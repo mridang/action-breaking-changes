@@ -3,7 +3,8 @@
  * CommonJS file, inlining the package metadata its dependencies require.
  */
 import path from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { builtinModules } from 'node:module';
 import resolve from '@rollup/plugin-node-resolve';
 import commonjs from '@rollup/plugin-commonjs';
@@ -76,6 +77,67 @@ class InlinePackageJsonPlugin {
 }
 
 /**
+ * Computes the sha256 checksum of a file's contents.
+ *
+ * @param {Buffer} contents The contents of the file.
+ * @returns {string} The checksum in hexadecimal.
+ */
+function sha256(contents) {
+  return createHash('sha256').update(contents).digest('hex');
+}
+
+/**
+ * Places one pinned breakdance release binary in a folder. A binary that is already present with the pinned
+ * checksum is kept.
+ *
+ * @param {string} version The breakdance release version.
+ * @param {string} folder The folder that receives the binary.
+ * @param {string} asset The name of the release asset.
+ * @param {string} checksum The pinned sha256 of the asset.
+ * @returns {Promise<void>} Resolves once the binary is in place.
+ * @throws {Error} If the download fails or has any other checksum.
+ */
+async function placeBreakdance(version, folder, asset, checksum) {
+  const file = path.join(folder, asset);
+  const existing = await readFile(file).catch(() => null);
+  if (existing !== null && sha256(existing) === checksum) {
+    return;
+  }
+  const response = await fetch(
+    `https://github.com/mridang/breakdance/releases/download/v${version}/${asset}`,
+  );
+  if (!response.ok) {
+    throw new Error(`Downloading ${asset} failed with ${response.status}.`);
+  }
+  const contents = Buffer.from(await response.arrayBuffer());
+  if (sha256(contents) !== checksum) {
+    throw new Error(`The checksum of ${asset} does not match the pin.`);
+  }
+  await writeFile(file, contents, { mode: 0o755 });
+}
+
+/**
+ * Builds the Rollup plugin that ships the pinned breakdance release binaries next to the bundle.
+ *
+ * @returns {import('rollup').Plugin} The plugin.
+ */
+const bundleBreakdance = () => ({
+  name: 'bundle-breakdance',
+  async writeBundle(options) {
+    const release = JSON.parse(
+      await readFile('src/breakdance-release.json', 'utf8'),
+    );
+    const folder = path.join(path.dirname(options.file), 'bin');
+    await mkdir(folder, { recursive: true });
+    await Promise.all(
+      Object.entries(release.sha256).map(([asset, checksum]) =>
+        placeBreakdance(release.version, folder, asset, checksum),
+      ),
+    );
+  },
+});
+
+/**
  * Builds the Rollup configuration for the action bundle.
  * @param {object} [configOverrides] - Options merged into the plugin setup,
  * such as overrides for the TypeScript plugin.
@@ -122,6 +184,7 @@ const createRollupConfig = (configOverrides = {}) => ({
       compact: true,
     }),
     new InlinePackageJsonPlugin(),
+    bundleBreakdance(),
     resolve({
       exportConditions: ['node', 'default'],
       preferBuiltins: true,
