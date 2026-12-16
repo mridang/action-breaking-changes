@@ -178,7 +178,7 @@ const DEFAULT_INPUTS = {
   'github-token': 'token',
   workflow: 'docs.yml',
   path: '.',
-  'breakdance-version': '1.8.11',
+  'breakdance-version': '1.8.13',
 };
 
 beforeEach(() => {
@@ -340,7 +340,7 @@ describe('run', () => {
     expect(installBreakdance).toHaveBeenCalledWith('1.5.3', expect.any(String));
   });
 
-  test('installs breakdance 1.8.11 when no version is set', async () => {
+  test('installs breakdance 1.8.13 when no version is set', async () => {
     const installBreakdance = jest.fn<ActionSteps['installBreakdance']>(
       async () => '/bin/breakdance',
     );
@@ -350,7 +350,7 @@ describe('run', () => {
     );
 
     expect(installBreakdance).toHaveBeenCalledWith(
-      '1.8.11',
+      '1.8.13',
       expect.any(String),
     );
   });
