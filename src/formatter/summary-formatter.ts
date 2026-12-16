@@ -9,6 +9,12 @@ const MAX_ACTIONS_SUMMARY_LENGTH = 1_048_576;
 
 const collator = new Intl.Collator('en');
 
+/** How many characters of a commit sha a label shows. */
+const SHORT_SHA_LENGTH = 7;
+
+/** The characters that `encodeURI` keeps but that would cut a Markdown link short. */
+const LINK_BREAKING = /[#?()]/gu;
+
 /** The characters that Markdown or HTML would interpret. */
 const MARKDOWN = /[\\`*_[\]<>&|]/gu;
 
@@ -37,6 +43,8 @@ interface ResultFormatter<TOptions> {
   format(findings: Finding[], options: TOptions): string;
 }
 
+/** How closely a finding's file and line locate its symbol. */
+
 /** The parts of one finding, as breakdance's `json` reporter prints it, that are used here. */
 export interface Finding {
   /** Whether the change fails the check. */
@@ -62,6 +70,12 @@ export interface Finding {
    * commit for a removed symbol. Null when there is no file.
    */
   side?: 'head' | 'base' | null;
+  /**
+   * How closely the file and line locate the symbol: the symbol itself, the
+   * type that encloses it, or only its file. Older breakdance releases leave
+   * it out, as does a finding with no file.
+   */
+  precision?: string | null;
   /** What happened and what it breaks, as a sentence. */
   message: string;
 }
@@ -73,15 +87,17 @@ export interface SummaryOptions {
   /** The commit that the file links point at. */
   sha: string;
   /**
-   * The files in the repository at `sha`. A file that is not in the set is not
-   * linked. When omitted, every file is linked.
+   * The files in the repository at `sha`. A file that is not in the set is
+   * linked as its deepest folder in the set. When omitted, every file is
+   * linked.
    */
   files?: ReadonlySet<string>;
   /** The commit that links for removed symbols point at. */
-  baseSha?: string;
+  baseSha: string;
   /**
    * The files in the repository at `baseSha`. A removed symbol's file that is
-   * not in the set is not linked. When omitted, every file is linked.
+   * not in the set is linked as its deepest folder in the set. When omitted,
+   * every file is linked.
    */
   baseFiles?: ReadonlySet<string>;
 }
@@ -104,6 +120,12 @@ function byPosition(a: Finding, b: Finding): number {
  * Formats breaking change findings as a Markdown summary.
  */
 export class SummaryFormatter implements ResultFormatter<SummaryOptions> {
+  /** The folders of each file list, built once per list. */
+  private readonly folders = new WeakMap<
+    ReadonlySet<string>,
+    ReadonlySet<string>
+  >();
+
   /**
    * Formats the findings as Markdown, cut to the size GitHub accepts.
    * @param findings - The findings of the check.
@@ -227,23 +249,17 @@ export class SummaryFormatter implements ResultFormatter<SummaryOptions> {
   }
 
   /**
-   * The symbol as code, without the namespace its heading shows, linked to the
-   * line that declares it.
+   * The symbol as code, without the namespace its heading shows, with a link
+   * to where it is declared. A link that is less exact than the declaration
+   * itself says what it points at.
    */
   private link(
-    { file, line, symbol, namespace, side }: Finding,
+    { file, line, symbol, namespace, side, precision }: Finding,
     options: SummaryOptions,
   ): string {
-    const {
-      repoUrl,
-      sha: headSha,
-      files: headFiles,
-      baseSha,
-      baseFiles,
-    } = options;
     const onBase = side === 'base';
-    const sha = onBase ? baseSha : headSha;
-    const files = onBase ? baseFiles : headFiles;
+    const sha = onBase ? options.baseSha : options.sha;
+    const files = onBase ? options.baseFiles : options.files;
     const inside =
       namespace !== null && symbol.startsWith(namespace)
         ? symbol.slice(namespace.length)
@@ -251,15 +267,53 @@ export class SummaryFormatter implements ResultFormatter<SummaryOptions> {
     const name = this.code(
       SEPARATOR.test(inside) ? inside.replace(SEPARATOR, '') : symbol,
     );
-    if (
-      file === null ||
-      sha === undefined ||
-      (files !== undefined && !files.has(file))
-    ) {
-      return name;
+    const tree = `${options.repoUrl}/tree/${sha}`;
+    if (file === null) {
+      return `${name} [in the repository at ${this.code(sha.slice(0, SHORT_SHA_LENGTH))}](${tree})`;
     }
-    const anchor = line === null ? '' : `#L${line}`;
-    return `[${name}](${repoUrl}/blob/${sha}/${encodeURI(file)}${anchor})`;
+    if (files !== undefined && !files.has(file)) {
+      const folder = this.deepestFolder(file, files);
+      return folder === undefined
+        ? `${name} [in the repository at ${this.code(sha.slice(0, SHORT_SHA_LENGTH))}](${tree})`
+        : `${name} [in folder ${this.code(folder)}](${tree}/${this.path(folder)})`;
+    }
+    const url = `${options.repoUrl}/blob/${sha}/${this.path(file)}`;
+    if (precision === 'file' || line === null) {
+      return `[${name}](${url})`;
+    }
+    return precision === 'enclosing'
+      ? `${name} [in ${this.code([file, line].join(':'))}](${url}#L${line})`
+      : `[${name}](${url}#L${line})`;
+  }
+
+  /** The deepest folder above the file that holds a file of the list, if any. */
+  private deepestFolder(
+    file: string,
+    files: ReadonlySet<string>,
+  ): string | undefined {
+    const folders = this.folders.get(files) ?? this.foldersOf(files);
+    this.folders.set(files, folders);
+    return this.ancestors(file).findLast((folder) => folders.has(folder));
+  }
+
+  /** Every folder that holds a file of the list, at any depth. */
+  private foldersOf(files: ReadonlySet<string>): ReadonlySet<string> {
+    return new Set([...files].flatMap((file) => this.ancestors(file)));
+  }
+
+  /** The folders above a path, outermost first. */
+  private ancestors(file: string): string[] {
+    const parts = file.split('/').slice(0, -1);
+    return parts.map((_part, index) => parts.slice(0, index + 1).join('/'));
+  }
+
+  /** A repository path as it is written in a link. */
+  private path(value: string): string {
+    return encodeURI(value).replaceAll(
+      LINK_BREAKING,
+      (character) =>
+        `%${(character.codePointAt(0) ?? 0).toString(16).toUpperCase()}`,
+    );
   }
 
   /** A code span. A pipe would end the table cell, so it is escaped. */

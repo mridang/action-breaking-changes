@@ -13,7 +13,11 @@ const HEADINGS = /^### .*$/gmu;
 const DOUBLE_BLANK = /\n\n\n/u;
 const REVIEW_AFTER_HEADLINE =
   /No breaking changes\n\n## To review \(the check passes\)\n\n### Package `p`/u;
-const OPTIONS = { repoUrl: 'https://example.com/repo', sha: 'abc123' };
+const OPTIONS = {
+  repoUrl: 'https://example.com/repo',
+  sha: 'abc123',
+  baseSha: 'def456',
+};
 
 /**
  * Builds a finding.
@@ -100,7 +104,7 @@ describe('breaking change summary formatter', () => {
     [null, 'p.f', '`p.f`'],
   ])('shortens a symbol in %s', (namespace, symbol, expected) => {
     expect(format([finding({ namespace, symbol, file: null })])).toContain(
-      `: ${expected} |`,
+      `: ${expected} [in the repository at`,
     );
   });
 
@@ -211,16 +215,6 @@ describe('breaking change summary formatter', () => {
     expect(report).toContain('implement `Base`. Code');
   });
 
-  test('renders a symbol whose file is not in the repository as plain code', () => {
-    const report = new SummaryFormatter().format([finding()], {
-      ...OPTIONS,
-      files: new Set(['src/other.ts']),
-    });
-
-    expect(report).toContain('| Removed: `f` | ');
-    expect(report).not.toContain('](');
-  });
-
   test('links a symbol whose file is in the repository', () => {
     const report = new SummaryFormatter().format([finding()], {
       ...OPTIONS,
@@ -229,6 +223,116 @@ describe('breaking change summary formatter', () => {
 
     expect(report).toContain(
       '[`f`](https://example.com/repo/blob/abc123/src/client.ts#L12)',
+    );
+  });
+});
+
+describe('SummaryFormatter links every row', () => {
+  const head = new Set(['src/client.ts', 'src/acme/real.ts']);
+  const base = new Set(['lib/old/kept.ts']);
+  const blob = 'https://example.com/repo/blob';
+  const tree = 'https://example.com/repo/tree';
+
+  test.each<[string, Partial<Finding>, string]>([
+    [
+      'no file',
+      { file: null, line: null, side: null },
+      `\`f\` [in the repository at \`abc123\`](${tree}/abc123)`,
+    ],
+    [
+      'no file on the base side',
+      { file: null, line: null, side: 'base' },
+      `\`f\` [in the repository at \`def456\`](${tree}/def456)`,
+    ],
+    [
+      'file without line',
+      { line: null },
+      `[\`f\`](${blob}/abc123/src/client.ts)`,
+    ],
+    [
+      'head side',
+      { side: 'head' },
+      `[\`f\`](${blob}/abc123/src/client.ts#L12)`,
+    ],
+    [
+      'base side',
+      { side: 'base', file: 'lib/old/kept.ts' },
+      `[\`f\`](${blob}/def456/lib/old/kept.ts#L12)`,
+    ],
+    [
+      'file not in the head list',
+      { file: 'src/acme/gen/out.ts' },
+      `\`f\` [in folder \`src/acme\`](${tree}/abc123/src/acme)`,
+    ],
+    [
+      'file not in the base list',
+      { side: 'base', file: 'lib/gone.ts' },
+      `\`f\` [in folder \`lib\`](${tree}/def456/lib)`,
+    ],
+    [
+      'file only in the list of the other side',
+      { side: 'base', file: 'src/client.ts' },
+      `\`f\` [in the repository at \`def456\`](${tree}/def456)`,
+    ],
+    [
+      'file not in the list and no known folder',
+      { file: 'out.ts' },
+      `\`f\` [in the repository at \`abc123\`](${tree}/abc123)`,
+    ],
+    [
+      'exact',
+      { precision: 'exact' },
+      `[\`f\`](${blob}/abc123/src/client.ts#L12)`,
+    ],
+    [
+      'enclosing',
+      { precision: 'enclosing' },
+      `\`f\` [in \`src/client.ts:12\`](${blob}/abc123/src/client.ts#L12)`,
+    ],
+    [
+      'enclosing without line',
+      { precision: 'enclosing', line: null },
+      `[\`f\`](${blob}/abc123/src/client.ts)`,
+    ],
+    [
+      'file precision',
+      { precision: 'file' },
+      `[\`f\`](${blob}/abc123/src/client.ts)`,
+    ],
+    [
+      'exact with a file not in the list',
+      { precision: 'exact', file: 'src/gone.ts' },
+      `\`f\` [in folder \`src\`](${tree}/abc123/src)`,
+    ],
+  ])('%s', (_case, overrides, cell) => {
+    const report = new SummaryFormatter().format([finding(overrides)], {
+      ...OPTIONS,
+      files: head,
+      baseFiles: base,
+    });
+
+    expect(report).toContain(`| Removed: ${cell} | `);
+  });
+
+  test('links each name of a collapsed row', () => {
+    const report = format(
+      ['A', 'B', 'C', 'D'].map((name) =>
+        finding({
+          change: 'parent.removed',
+          symbol: `p.${name}`,
+          before: 'p.Base',
+          file: null,
+          line: null,
+        }),
+      ),
+    );
+
+    expect(report.split(`](${tree}/abc123)`)).toHaveLength(4);
+  });
+
+  test('encodes the characters that would cut a link short', () => {
+    expect(format([finding({ file: 'src/a#b(c).ts' })])).toContain(
+      `(${blob}/abc123/src/a%23b%28c%29.ts#L12)`,
     );
   });
 });
@@ -263,36 +367,6 @@ describe('SummaryFormatter links to the base commit', () => {
     });
 
     expect(report).toContain('/blob/def456/src/client.ts#L12');
-  });
-
-  test('renders a removed symbol that is not in the base files as plain code', () => {
-    const report = new SummaryFormatter().format([finding({ side: 'base' })], {
-      ...OPTIONS,
-      baseSha: 'def456',
-      files: new Set(['src/client.ts']),
-      baseFiles: new Set<string>(),
-    });
-
-    expect(report).not.toContain('](');
-  });
-
-  test('renders a removed symbol as plain code when there is no base commit', () => {
-    const report = new SummaryFormatter().format(
-      [finding({ side: 'base' })],
-      OPTIONS,
-    );
-
-    expect(report).not.toContain('](');
-  });
-
-  test('renders a symbol with no file as plain code', () => {
-    const report = new SummaryFormatter().format(
-      [finding({ file: null, line: null, side: null })],
-      OPTIONS,
-    );
-
-    expect(report).toContain('| Removed: `f` | ');
-    expect(report).not.toContain('](');
   });
 
   test('links the collapsed removed supertypes to the base commit', () => {
