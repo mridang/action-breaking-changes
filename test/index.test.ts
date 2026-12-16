@@ -18,7 +18,7 @@ import {
 } from '@jest/globals';
 // noinspection ES6PreferShortImport
 import { filesFromTree, run } from '../src/index.js';
-import { PREBUILT_VERSION } from '../src/binary/install-breakdance.js';
+import { Factory } from '../src/binary/index.js';
 import { withEnvVariables } from './helpers/with-env-variables.js';
 import { withTemporaryDir } from './helpers/with-temporary-dir.js';
 import type { ActionContext, ActionSteps } from '../src/index.js';
@@ -351,7 +351,7 @@ describe('run', () => {
     );
 
     expect(installBreakdance).toHaveBeenCalledWith(
-      PREBUILT_VERSION,
+      Factory.prebuiltVersion,
       expect.any(String),
     );
   });

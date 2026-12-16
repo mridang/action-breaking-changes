@@ -125,7 +125,7 @@ const bundleBreakdance = () => ({
   name: 'bundle-breakdance',
   async writeBundle(options) {
     const release = JSON.parse(
-      await readFile('src/breakdance-release.json', 'utf8'),
+      await readFile('src/binary/release.json', 'utf8'),
     );
     const folder = path.join(path.dirname(options.file), 'bin');
     await mkdir(folder, { recursive: true });

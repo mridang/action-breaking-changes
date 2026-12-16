@@ -220390,8 +220390,6 @@ function saveCacheV2(paths_1, key_1, options_1) {
     });
 }
 
-const version="1.8.14";var release = {version:version};
-
 /**
  * @file Names the breakdance release asset for a platform and architecture.
  */
@@ -220423,13 +220421,18 @@ function breakdanceAssetName(platform, arch) {
     return `breakdance-linux-${suffix}`;
 }
 
+const version="1.8.14";var release = {version:version};
+
 /**
  * @file Provides the breakdance binary that is shipped inside the action.
  */
 /** The file mode that makes the binary executable. */
 const EXECUTABLE_MODE$1 = 0o755;
-/** Installs the breakdance binary from the action's own files, offline. */
-class PrebuiltBinaryStrategy {
+/**
+ * Provides the breakdance release that ships inside the action. It reads only
+ * local files, so it works without network access.
+ */
+class Prebuilt {
     asset;
     sourceDir;
     workDir;
@@ -220440,7 +220443,7 @@ class PrebuiltBinaryStrategy {
      * @param workDir - The folder that receives the executable copy.
      * @example
      * ```ts
-     * const strategy = new PrebuiltBinaryStrategy('breakdance-linux-amd64', './dist/bin', '/tmp/work');
+     * const strategy = new Prebuilt('breakdance-linux-amd64', './dist/bin', '/tmp/work');
      * ```
      */
     constructor(asset, sourceDir, workDir) {
@@ -220485,10 +220488,11 @@ function reasonOf(error) {
     return error instanceof Error ? error.message : String(error);
 }
 /**
- * Installs a specific breakdance release. A cache failure is logged and never
- * fails the installation.
+ * Provides a breakdance release other than the shipped one. The Actions cache
+ * is tried first and GitHub Releases second. A cache failure is logged and
+ * never fails the installation.
  */
-class VersionBinaryStrategy {
+class Versioned {
     version;
     asset;
     cacheRoot;
@@ -220503,7 +220507,7 @@ class VersionBinaryStrategy {
      * @param client - The calls that reach the cache and GitHub Releases.
      * @example
      * ```ts
-     * const strategy = new VersionBinaryStrategy('1.8.1', 'breakdance-linux-amd64', '/tmp', client);
+     * const strategy = new Versioned('1.8.1', 'breakdance-linux-amd64', '/tmp', client);
      * ```
      */
     constructor(version, asset, cacheRoot, client) {
@@ -220580,42 +220584,56 @@ class VersionBinaryStrategy {
 }
 
 /**
- * @file Selects how the breakdance binary is obtained for a requested version.
+ * @file Selects how the breakdance binary is obtained for a requested release.
  */
-/** The breakdance release that is shipped inside the action. */
-const PREBUILT_VERSION = release.version;
-/**
- * Picks the strategy for a breakdance release.
- * @param version - The breakdance release version, without a leading `v`.
- * @param asset - The name of the release asset for the runner.
- * @param workDir - The folder that receives a copy of the shipped binary.
- * @param bundleDir - The folder of the running bundle, which holds the shipped
- * binaries. Defaults to the folder of the script that Node is running.
- * @returns The prebuilt strategy for the shipped release, and the version
- * strategy for any other.
- * @example
- * ```ts
- * const strategy = binaryStrategyFor('1.8.1', 'breakdance-linux-amd64', '/tmp/work');
- * ```
- */
-function binaryStrategyFor(version, asset, workDir, bundleDir = path$3.dirname(process.argv[1])) {
-    return version === PREBUILT_VERSION
-        ? new PrebuiltBinaryStrategy(asset, path$3.join(bundleDir, 'bin'), workDir)
-        : new VersionBinaryStrategy(version, asset, process.env.RUNNER_TEMP ?? os$1.tmpdir(), { isFeatureAvailable, restoreCache, saveCache, downloadTool });
-}
-/**
- * Installs a breakdance release on the runner.
- * @param version - The breakdance release version, without a leading `v`.
- * @param workDir - The folder that receives a copy of the shipped binary.
- * @returns The path of the executable binary.
- * @throws {Error} If the platform is unsupported or the binary cannot be obtained.
- * @example
- * ```ts
- * const binary = await installBreakdance(PREBUILT_VERSION, '/tmp/work');
- * ```
- */
-async function installBreakdance(version, workDir) {
-    return binaryStrategyFor(version, breakdanceAssetName(process.platform, process.arch), workDir).install();
+/** Creates the {@link Strategy} that provides a given breakdance release. */
+class Factory {
+    workDir;
+    bundleDir;
+    /** The breakdance release that is shipped inside the action. */
+    static prebuiltVersion = release.version;
+    /**
+     * Creates the factory.
+     * @param workDir - The folder that receives a copy of the shipped binary.
+     * @param bundleDir - The folder of the running bundle, which holds the
+     * shipped binaries in `bin`. Defaults to the folder of the script that Node
+     * is running.
+     * @example
+     * ```ts
+     * const factory = new Factory('/tmp/work');
+     * ```
+     */
+    constructor(workDir, bundleDir = path$3.dirname(process.argv[1])) {
+        this.workDir = workDir;
+        this.bundleDir = bundleDir;
+    }
+    /**
+     * Creates the strategy for a breakdance release on this runner.
+     * @param version - The breakdance release version, without a leading `v`.
+     * @param platform - The operating system name as Node reports it. Defaults
+     * to the runner's.
+     * @param arch - The CPU architecture as Node reports it. Defaults to the
+     * runner's.
+     * @returns A {@link Prebuilt} strategy for the shipped release, and a
+     * {@link Versioned} strategy for any other.
+     * @throws {Error} If breakdance is not released for the runner's platform or
+     * architecture.
+     * @example
+     * ```ts
+     * const binary = await factory.create('1.5.3').install();
+     * ```
+     */
+    create(version, platform = process.platform, arch = process.arch) {
+        const asset = breakdanceAssetName(platform, arch);
+        return version === Factory.prebuiltVersion
+            ? new Prebuilt(asset, path$3.join(this.bundleDir, 'bin'), this.workDir)
+            : new Versioned(version, asset, process.env.RUNNER_TEMP ?? os$1.tmpdir(), {
+                isFeatureAvailable,
+                restoreCache,
+                saveCache,
+                downloadTool,
+            });
+    }
 }
 
 /**
@@ -220912,7 +220930,7 @@ const REPOSITORY_LANGUAGES = new Map([
 /** The steps that the action uses when it runs. */
 const DEFAULT_STEPS = {
     downloadDocumentation,
-    installBreakdance,
+    installBreakdance: async (version, workDir) => new Factory(workDir).create(version).install(),
     checkBreakingChanges,
     readFindings,
     listFiles: listRepositoryFiles,
@@ -221202,7 +221220,7 @@ async function run(ghCtx = createContext(), steps = DEFAULT_STEPS) {
         }
         const subfolder = getInput('path') || '.';
         const sourceRoot = getInput('source-root');
-        const version = getInput('breakdance-version') || PREBUILT_VERSION;
+        const version = getInput('breakdance-version') || Factory.prebuiltVersion;
         const binary = await steps.installBreakdance(version, workDir);
         const files = await (steps.listFiles ?? listRepositoryFiles)({
             token,

@@ -21,10 +21,7 @@ import {
   supportsRepoFiles,
   supportsRepoFilesBase,
 } from './breakdance.js';
-import {
-  installBreakdance,
-  PREBUILT_VERSION,
-} from './binary/install-breakdance.js';
+import { Factory } from './binary/index.js';
 import { SummaryFormatter } from './formatter/summary-formatter.js';
 import type { Finding } from './formatter/summary-formatter.js';
 
@@ -121,7 +118,8 @@ export interface FileListRequest {
 /** The steps that the action uses when it runs. */
 const DEFAULT_STEPS: ActionSteps = {
   downloadDocumentation,
-  installBreakdance,
+  installBreakdance: async (version, workDir) =>
+    new Factory(workDir).create(version).install(),
   checkBreakingChanges,
   readFindings,
   listFiles: listRepositoryFiles,
@@ -474,7 +472,7 @@ export async function run(
     }
     const subfolder = getInput('path') || '.';
     const sourceRoot = getInput('source-root');
-    const version = getInput('breakdance-version') || PREBUILT_VERSION;
+    const version = getInput('breakdance-version') || Factory.prebuiltVersion;
     const binary = await steps.installBreakdance(version, workDir);
     const files = await (steps.listFiles ?? listRepositoryFiles)({
       token,

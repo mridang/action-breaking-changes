@@ -5,10 +5,10 @@ import { constants } from 'node:fs';
 import { access, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { describe, expect, test } from '@jest/globals';
-import { PrebuiltBinaryStrategy } from '../../src/binary/prebuilt-binary-strategy.js';
-import { withTemporaryDir } from '../helpers/with-temporary-dir.js';
+import { Prebuilt } from '../../../src/binary/strategies/index.js';
+import { withTemporaryDir } from '../../helpers/with-temporary-dir.js';
 
-describe('PrebuiltBinaryStrategy', () => {
+describe('Prebuilt', () => {
   test.each(['breakdance-linux-amd64', 'breakdance-linux-arm64'])(
     'copies %s into the work folder',
     async (asset) =>
@@ -16,11 +16,7 @@ describe('PrebuiltBinaryStrategy', () => {
         await writeFile(path.join(tmp, asset), asset);
         const workDir = path.join(tmp, 'work');
 
-        const binary = await new PrebuiltBinaryStrategy(
-          asset,
-          tmp,
-          workDir,
-        ).install();
+        const binary = await new Prebuilt(asset, tmp, workDir).install();
 
         expect(binary).toBe(path.join(workDir, asset));
         await expect(readFile(binary, 'utf8')).resolves.toBe(asset);
@@ -31,7 +27,7 @@ describe('PrebuiltBinaryStrategy', () => {
     withTemporaryDir(async ({ tmp }) => {
       await writeFile(path.join(tmp, 'asset'), '', { mode: 0o644 });
 
-      const binary = await new PrebuiltBinaryStrategy(
+      const binary = await new Prebuilt(
         'asset',
         tmp,
         path.join(tmp, 'work'),
@@ -42,8 +38,8 @@ describe('PrebuiltBinaryStrategy', () => {
 
   test('fails when the action does not contain the binary', async () =>
     withTemporaryDir(async ({ tmp }) => {
-      await expect(
-        new PrebuiltBinaryStrategy('absent', tmp, tmp).install(),
-      ).rejects.toThrow('ENOENT');
+      await expect(new Prebuilt('absent', tmp, tmp).install()).rejects.toThrow(
+        'ENOENT',
+      );
     })());
 });

@@ -3,13 +3,16 @@
  */
 import { chmod, copyFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import type { BinaryStrategy } from './binary-strategy.js';
+import type { Strategy } from './strategy.js';
 
 /** The file mode that makes the binary executable. */
 const EXECUTABLE_MODE = 0o755;
 
-/** Installs the breakdance binary from the action's own files, offline. */
-export class PrebuiltBinaryStrategy implements BinaryStrategy {
+/**
+ * Provides the breakdance release that ships inside the action. It reads only
+ * local files, so it works without network access.
+ */
+export class Prebuilt implements Strategy {
   /**
    * Creates the strategy.
    * @param asset - The name of the release asset for the runner.
@@ -17,7 +20,7 @@ export class PrebuiltBinaryStrategy implements BinaryStrategy {
    * @param workDir - The folder that receives the executable copy.
    * @example
    * ```ts
-   * const strategy = new PrebuiltBinaryStrategy('breakdance-linux-amd64', './dist/bin', '/tmp/work');
+   * const strategy = new Prebuilt('breakdance-linux-amd64', './dist/bin', '/tmp/work');
    * ```
    */
   constructor(

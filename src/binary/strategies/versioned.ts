@@ -11,13 +11,13 @@ import type {
   saveCache,
 } from '@actions/cache';
 import type { downloadTool } from '@actions/tool-cache';
-import type { BinaryStrategy } from './binary-strategy.js';
+import type { Strategy } from './strategy.js';
 
 /** The file mode that makes the binary executable. */
 const EXECUTABLE_MODE = 0o755;
 
 /** The calls that reach the Actions cache and GitHub Releases. */
-export interface VersionBinaryClient {
+export interface Client {
   /** Tells whether the runner offers the Actions cache. */
   readonly isFeatureAvailable: typeof isFeatureAvailable;
   /** Restores paths from the Actions cache. */
@@ -42,10 +42,11 @@ function reasonOf(error: unknown): string {
 }
 
 /**
- * Installs a specific breakdance release. A cache failure is logged and never
- * fails the installation.
+ * Provides a breakdance release other than the shipped one. The Actions cache
+ * is tried first and GitHub Releases second. A cache failure is logged and
+ * never fails the installation.
  */
-export class VersionBinaryStrategy implements BinaryStrategy {
+export class Versioned implements Strategy {
   /**
    * Creates the strategy.
    * @param version - The breakdance release version, without a leading `v`.
@@ -56,14 +57,14 @@ export class VersionBinaryStrategy implements BinaryStrategy {
    * @param client - The calls that reach the cache and GitHub Releases.
    * @example
    * ```ts
-   * const strategy = new VersionBinaryStrategy('1.8.1', 'breakdance-linux-amd64', '/tmp', client);
+   * const strategy = new Versioned('1.8.1', 'breakdance-linux-amd64', '/tmp', client);
    * ```
    */
   constructor(
     private readonly version: string,
     private readonly asset: string,
     private readonly cacheRoot: string,
-    private readonly client: VersionBinaryClient,
+    private readonly client: Client,
   ) {}
 
   /**
