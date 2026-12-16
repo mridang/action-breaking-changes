@@ -75,7 +75,7 @@ export interface Finding {
    * type that encloses it, or only its file. Older breakdance releases leave
    * it out, as does a finding with no file.
    */
-  precision?: 'exact' | 'enclosing' | 'file' | null;
+  precision?: string | null;
   /** What happened and what it breaks, as a sentence. */
   message: string;
 }
