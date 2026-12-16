@@ -36,6 +36,12 @@ const SHOWN_PARENTS = 3;
 /** The characters that separate the parts of a qualified type name. */
 const QUALIFIER = /[./:\\#]/u;
 
+/** The end of the name of a Go source file that is not a test. */
+const GO_FILE = /(?<!_test)\.go$/u;
+
+/** A Go module's major version path segment, such as `v2`. */
+const GO_MAJOR_VERSION = /^v\d+$/u;
+
 /** The most characters of a before or after value that a row shows. */
 const MAX_VALUE_LENGTH = 120;
 
@@ -100,6 +106,11 @@ export interface SummaryOptions {
    * every file is linked.
    */
   baseFiles?: ReadonlySet<string>;
+  /**
+   * The language that was compared. For `go`, a finding with no file is linked
+   * to the folder of its package.
+   */
+  language?: string;
 }
 
 /**
@@ -254,10 +265,13 @@ export class SummaryFormatter implements ResultFormatter<SummaryOptions> {
    * itself says what it points at.
    */
   private link(
-    { file, line, symbol, namespace, side, precision }: Finding,
+    { change, file, line, symbol, namespace, side, precision }: Finding,
     options: SummaryOptions,
   ): string {
-    const onBase = side === 'base';
+    // breakdance 1.8.13 and older give no side to a finding with no file.
+    const onBase =
+      side === 'base' ||
+      (file === null && !side && change === 'declaration.removed');
     const sha = onBase ? options.baseSha : options.sha;
     const files = onBase ? options.baseFiles : options.files;
     const inside =
@@ -269,7 +283,13 @@ export class SummaryFormatter implements ResultFormatter<SummaryOptions> {
     );
     const tree = `${options.repoUrl}/tree/${sha}`;
     if (file === null) {
-      return `${name} [in the repository at ${this.code(sha.slice(0, SHORT_SHA_LENGTH))}](${tree})`;
+      const folder = this.packageFolder(namespace, files, options);
+      if (folder === undefined) {
+        return `${name} [in the repository at ${this.code(sha.slice(0, SHORT_SHA_LENGTH))}](${tree})`;
+      }
+      return folder === ''
+        ? `${name} [in the root folder at ${this.code(sha.slice(0, SHORT_SHA_LENGTH))}](${tree})`
+        : `${name} [in folder ${this.code(folder)}](${tree}/${this.path(folder)})`;
     }
     if (files !== undefined && !files.has(file)) {
       const folder = this.deepestFolder(file, files);
@@ -284,6 +304,41 @@ export class SummaryFormatter implements ResultFormatter<SummaryOptions> {
     return precision === 'enclosing'
       ? `${name} [in ${this.code([file, line].join(':'))}](${url}#L${line})`
       : `[${name}](${url}#L${line})`;
+  }
+
+  /**
+   * The folder of a Go package: the longest end of its import path that is a
+   * folder with Go files in the repository, or `''` for the package at the root
+   * of this repository's module. Only file names are looked at.
+   */
+  private packageFolder(
+    namespace: string | null,
+    files: ReadonlySet<string> | undefined,
+    { language, repoUrl }: SummaryOptions,
+  ): string | undefined {
+    if (language !== 'go' || namespace === null || files === undefined) {
+      return undefined;
+    }
+    const folders = new Set(
+      [...files].flatMap((file) =>
+        GO_FILE.test(file) ? [file.split('/').slice(0, -1).join('/')] : [],
+      ),
+    );
+    const segments = namespace.split('/');
+    const found = segments
+      .map((_segment, index) => segments.slice(index).join('/'))
+      .find((candidate) => folders.has(candidate));
+    if (found !== undefined) {
+      return found;
+    }
+    const { host, pathname } = new URL(repoUrl);
+    const module = `${host}${pathname}`.toLowerCase();
+    const rest = namespace.slice(module.length + 1);
+    const isRoot =
+      namespace.toLowerCase() === module ||
+      (namespace.toLowerCase().startsWith(`${module}/`) &&
+        GO_MAJOR_VERSION.test(rest));
+    return isRoot && folders.has('') ? '' : undefined;
   }
 
   /** The deepest folder above the file that holds a file of the list, if any. */

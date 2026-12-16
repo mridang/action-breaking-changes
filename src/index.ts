@@ -369,6 +369,7 @@ function reportOutcome(exitCode: number): void {
  * outcome of the check.
  * @param steps - The steps that read the findings.
  * @param workDir - The folder the check ran in.
+ * @param language - The language that was compared.
  * @param repository - The repository that the file links point into.
  * @param shas - The head and base commits that the file links point at.
  * @param files - The files in the repository at the head and base commits, or
@@ -376,12 +377,13 @@ function reportOutcome(exitCode: number): void {
  * @returns A promise that resolves once the summary is written or skipped.
  * @example
  * ```ts
- * await writeSummary(steps, workDir, ghCtx.repo, shas, files);
+ * await writeSummary(steps, workDir, 'go', ghCtx.repo, shas, files);
  * ```
  */
 async function writeSummary(
   steps: ActionSteps,
   workDir: string,
+  language: Language,
   repository: ActionContext['repo'],
   shas: PullRequestShas,
   files: {
@@ -397,6 +399,7 @@ async function writeSummary(
         repoUrl: `${server}/${repository.owner}/${repository.repo}`,
         sha: shas.headSha,
         baseSha: shas.baseSha,
+        language,
         ...(files.head === undefined ? {} : { files: files.head }),
         ...(files.base === undefined ? {} : { baseFiles: files.base }),
       },
@@ -505,6 +508,7 @@ export async function run(
       await writeSummary(
         steps,
         workDir,
+        language,
         ghCtx.repo,
         { headSha, baseSha: comparedSha },
         { head: files, base: baseFiles },
