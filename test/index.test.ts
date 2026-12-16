@@ -178,7 +178,7 @@ const DEFAULT_INPUTS = {
   'github-token': 'token',
   workflow: 'docs.yml',
   path: '.',
-  'breakdance-version': '1.8.8',
+  'breakdance-version': '1.8.9',
 };
 
 beforeEach(() => {
@@ -340,7 +340,7 @@ describe('run', () => {
     expect(installBreakdance).toHaveBeenCalledWith('1.5.3', expect.any(String));
   });
 
-  test('installs breakdance 1.8.8 when no version is set', async () => {
+  test('installs breakdance 1.8.9 when no version is set', async () => {
     const installBreakdance = jest.fn<ActionSteps['installBreakdance']>(
       async () => '/bin/breakdance',
     );
@@ -349,7 +349,7 @@ describe('run', () => {
       buildSteps({ installBreakdance }),
     );
 
-    expect(installBreakdance).toHaveBeenCalledWith('1.8.8', expect.any(String));
+    expect(installBreakdance).toHaveBeenCalledWith('1.8.9', expect.any(String));
   });
 
   test('fails when the head commit has no docs', async () => {

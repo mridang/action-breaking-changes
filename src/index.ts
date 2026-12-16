@@ -59,7 +59,7 @@ const LANGUAGES = [
 type Language = (typeof LANGUAGES)[number];
 
 /** The breakdance release installed when the `breakdance-version` input is empty. */
-const DEFAULT_BREAKDANCE_VERSION = '1.8.8';
+const DEFAULT_BREAKDANCE_VERSION = '1.8.9';
 
 /** The breakdance language for each repository language that GitHub reports. */
 const REPOSITORY_LANGUAGES = new Map<string, Language>([
