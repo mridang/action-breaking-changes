@@ -18,6 +18,7 @@ import {
 } from '@jest/globals';
 // noinspection ES6PreferShortImport
 import { filesFromTree, run } from '../src/index.js';
+import { Factory } from '../src/binary/index.js';
 import { withEnvVariables } from './helpers/with-env-variables.js';
 import { withTemporaryDir } from './helpers/with-temporary-dir.js';
 import type { ActionContext, ActionSteps } from '../src/index.js';
@@ -340,7 +341,7 @@ describe('run', () => {
     expect(installBreakdance).toHaveBeenCalledWith('1.5.3', expect.any(String));
   });
 
-  test('installs breakdance 1.8.14 when no version is set', async () => {
+  test('installs the shipped breakdance release when no version is set', async () => {
     const installBreakdance = jest.fn<ActionSteps['installBreakdance']>(
       async () => '/bin/breakdance',
     );
@@ -350,7 +351,7 @@ describe('run', () => {
     );
 
     expect(installBreakdance).toHaveBeenCalledWith(
-      '1.8.14',
+      Factory.prebuiltVersion,
       expect.any(String),
     );
   });

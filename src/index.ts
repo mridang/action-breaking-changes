@@ -17,11 +17,11 @@ import { context, getOctokit } from '@actions/github';
 import { downloadDocumentation } from './documentation.js';
 import {
   checkBreakingChanges,
-  installBreakdance,
   readFindings,
   supportsRepoFiles,
   supportsRepoFilesBase,
 } from './breakdance.js';
+import { Factory } from './binary/index.js';
 import { SummaryFormatter } from './formatter/summary-formatter.js';
 import type { Finding } from './formatter/summary-formatter.js';
 
@@ -57,9 +57,6 @@ const LANGUAGES = [
 
 /** A language that breakdance can compare. */
 type Language = (typeof LANGUAGES)[number];
-
-/** The breakdance release installed when the `breakdance-version` input is empty. */
-const DEFAULT_BREAKDANCE_VERSION = '1.8.14';
 
 /** The breakdance language for each repository language that GitHub reports. */
 const REPOSITORY_LANGUAGES = new Map<string, Language>([
@@ -121,7 +118,8 @@ export interface FileListRequest {
 /** The steps that the action uses when it runs. */
 const DEFAULT_STEPS: ActionSteps = {
   downloadDocumentation,
-  installBreakdance,
+  installBreakdance: async (version, workDir) =>
+    new Factory(workDir).create(version).install(),
   checkBreakingChanges,
   readFindings,
   listFiles: listRepositoryFiles,
@@ -474,8 +472,7 @@ export async function run(
     }
     const subfolder = getInput('path') || '.';
     const sourceRoot = getInput('source-root');
-    const version =
-      getInput('breakdance-version') || DEFAULT_BREAKDANCE_VERSION;
+    const version = getInput('breakdance-version') || Factory.prebuiltVersion;
     const binary = await steps.installBreakdance(version, workDir);
     const files = await (steps.listFiles ?? listRepositoryFiles)({
       token,

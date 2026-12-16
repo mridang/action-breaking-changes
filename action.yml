@@ -45,10 +45,12 @@ inputs:
 
   breakdance-version:
     description: >
-      The breakdance release to install from GitHub, without the leading
-      `v`.
+      The breakdance release to use, without the leading `v`. Leave it
+      empty to use the release that is shipped inside the action, which
+      needs no download. Any other release is downloaded from GitHub and
+      saved in the GitHub Actions cache.
     required: false
-    default: 1.8.14
+    default: ''
 
   github-token:
     description: >
