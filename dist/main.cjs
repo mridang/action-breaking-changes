@@ -191480,6 +191480,10 @@ const PARENT_REMOVED = 'parent.removed';
 const SHOWN_PARENTS = 3;
 /** The characters that separate the parts of a qualified type name. */
 const QUALIFIER = /[./:\\#]/u;
+/** The end of the name of a Go source file that is not a test. */
+const GO_FILE = /(?<!_test)\.go$/u;
+/** A Go module's major version path segment, such as `v2`. */
+const GO_MAJOR_VERSION = /^v\d+$/u;
 /** The most characters of a before or after value that a row shows. */
 const MAX_VALUE_LENGTH = 120;
 /**
@@ -191606,8 +191610,10 @@ class SummaryFormatter {
      * to where it is declared. A link that is less exact than the declaration
      * itself says what it points at.
      */
-    link({ file, line, symbol, namespace, side, precision }, options) {
-        const onBase = side === 'base';
+    link({ change, file, line, symbol, namespace, side, precision }, options) {
+        // breakdance 1.8.13 and older give no side to a finding with no file.
+        const onBase = side === 'base' ||
+            (file === null && !side && change === 'declaration.removed');
         const sha = onBase ? options.baseSha : options.sha;
         const files = onBase ? options.baseFiles : options.files;
         const inside = namespace !== null && symbol.startsWith(namespace)
@@ -191616,7 +191622,13 @@ class SummaryFormatter {
         const name = this.code(SEPARATOR.test(inside) ? inside.replace(SEPARATOR, '') : symbol);
         const tree = `${options.repoUrl}/tree/${sha}`;
         if (file === null) {
-            return `${name} [in the repository at ${this.code(sha.slice(0, SHORT_SHA_LENGTH))}](${tree})`;
+            const folder = this.packageFolder(namespace, files, options);
+            if (folder === undefined) {
+                return `${name} [in the repository at ${this.code(sha.slice(0, SHORT_SHA_LENGTH))}](${tree})`;
+            }
+            return folder === ''
+                ? `${name} [in the root folder at ${this.code(sha.slice(0, SHORT_SHA_LENGTH))}](${tree})`
+                : `${name} [in folder ${this.code(folder)}](${tree}/${this.path(folder)})`;
         }
         if (files !== undefined && !files.has(file)) {
             const folder = this.deepestFolder(file, files);
@@ -191631,6 +191643,31 @@ class SummaryFormatter {
         return precision === 'enclosing'
             ? `${name} [in ${this.code([file, line].join(':'))}](${url}#L${line})`
             : `[${name}](${url}#L${line})`;
+    }
+    /**
+     * The folder of a Go package: the longest end of its import path that is a
+     * folder with Go files in the repository, or `''` for the package at the root
+     * of this repository's module. Only file names are looked at.
+     */
+    packageFolder(namespace, files, { language, repoUrl }) {
+        if (language !== 'go' || namespace === null || files === undefined) {
+            return undefined;
+        }
+        const folders = new Set([...files].flatMap((file) => GO_FILE.test(file) ? [file.split('/').slice(0, -1).join('/')] : []));
+        const segments = namespace.split('/');
+        const found = segments
+            .map((_segment, index) => segments.slice(index).join('/'))
+            .find((candidate) => folders.has(candidate));
+        if (found !== undefined) {
+            return found;
+        }
+        const { host, pathname } = new URL(repoUrl);
+        const module = `${host}${pathname}`.toLowerCase();
+        const rest = namespace.slice(module.length + 1);
+        const isRoot = namespace.toLowerCase() === module ||
+            (namespace.toLowerCase().startsWith(`${module}/`) &&
+                GO_MAJOR_VERSION.test(rest));
+        return isRoot && folders.has('') ? '' : undefined;
     }
     /** The deepest folder above the file that holds a file of the list, if any. */
     deepestFolder(file, files) {
@@ -191927,6 +191964,7 @@ function reportOutcome(exitCode) {
  * outcome of the check.
  * @param steps - The steps that read the findings.
  * @param workDir - The folder the check ran in.
+ * @param language - The language that was compared.
  * @param repository - The repository that the file links point into.
  * @param shas - The head and base commits that the file links point at.
  * @param files - The files in the repository at the head and base commits, or
@@ -191934,16 +191972,17 @@ function reportOutcome(exitCode) {
  * @returns A promise that resolves once the summary is written or skipped.
  * @example
  * ```ts
- * await writeSummary(steps, workDir, ghCtx.repo, shas, files);
+ * await writeSummary(steps, workDir, 'go', ghCtx.repo, shas, files);
  * ```
  */
-async function writeSummary(steps, workDir, repository, shas, files) {
+async function writeSummary(steps, workDir, language, repository, shas, files) {
     try {
         const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com';
         const report = new SummaryFormatter().format(await (steps.readFindings ?? readFindings)(workDir), {
             repoUrl: `${server}/${repository.owner}/${repository.repo}`,
             sha: shas.headSha,
             baseSha: shas.baseSha,
+            language,
             ...(files.head === undefined ? {} : { files: files.head }),
             ...(files.base === undefined ? {} : { baseFiles: files.base }),
         });
@@ -192033,7 +192072,7 @@ async function run(ghCtx = createContext(), steps = DEFAULT_STEPS) {
         });
         reportOutcome(exitCode);
         if (exitCode === 0 || exitCode === 1) {
-            await writeSummary(steps, workDir, ghCtx.repo, { headSha, baseSha: comparedSha }, { head: files, base: baseFiles });
+            await writeSummary(steps, workDir, language, ghCtx.repo, { headSha, baseSha: comparedSha }, { head: files, base: baseFiles });
         }
     }
     catch (error) {

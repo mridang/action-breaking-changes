@@ -416,6 +416,29 @@ describe('run', () => {
   });
 });
 
+describe('run with a Go finding that has no file', () => {
+  test('links a Go finding with no file to its package folder', async () => {
+    await runAction(
+      { ...DEFAULT_INPUTS, language: 'go' },
+      buildSteps({
+        checkBreakingChanges: async () => 1,
+        listFiles: async () => new Set(['rules/a.go']),
+        readFindings: async () => [
+          {
+            ...summaryFinding('unused'),
+            namespace: 'example.com/demo/rules',
+            symbol: 'example.com/demo/rules.Off',
+            file: null,
+            line: null,
+          },
+        ],
+      }),
+    );
+
+    expect(readFileSync(summaryFile, 'utf8')).toContain('in folder `rules`');
+  });
+});
+
 describe('run when the base commit has no docs', () => {
   test('compares the docs of an ancestor and names it when the base commit has none', async () => {
     const checkBreakingChanges = jest.fn<ActionSteps['checkBreakingChanges']>(

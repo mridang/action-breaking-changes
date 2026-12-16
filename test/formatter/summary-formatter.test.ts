@@ -235,9 +235,9 @@ describe('SummaryFormatter links every row', () => {
 
   test.each<[string, Partial<Finding>, string]>([
     [
-      'no file',
+      'no file on a removal with no side',
       { file: null, line: null, side: null },
-      `\`f\` [in the repository at \`abc123\`](${tree}/abc123)`,
+      `\`f\` [in the repository at \`def456\`](${tree}/def456)`,
     ],
     [
       'no file on the base side',
@@ -416,4 +416,123 @@ describe('SummaryFormatter links to the base commit', () => {
 
     expect(summary).toContain('now returns number, not string.');
   });
+});
+
+describe('SummaryFormatter links findings with no file', () => {
+  const options = {
+    repoUrl: 'https://github.com/acme/demo',
+    sha: 'headsha0000',
+    baseSha: 'basesha0000',
+    language: 'go',
+    files: new Set(['go.mod', 'main.go', 'rules/a.go', 'rules/b.go', 'docs/x']),
+    baseFiles: new Set(['go.mod', 'main.go', 'old/a.go', 'only/a_test.go']),
+  };
+  const tree = 'https://github.com/acme/demo/tree';
+
+  test.each([
+    [
+      'a changed constant in its package folder at head',
+      'value.changed',
+      'github.com/acme/demo/rules',
+      `[in folder \`rules\`](${tree}/headsha0000/rules)`,
+    ],
+    [
+      'a removed constant in its package folder at base',
+      'declaration.removed',
+      'github.com/acme/demo/old',
+      `[in folder \`old\`](${tree}/basesha0000/old)`,
+    ],
+    [
+      'a package under a major version',
+      'value.changed',
+      'github.com/acme/demo/v2/rules',
+      `[in folder \`rules\`](${tree}/headsha0000/rules)`,
+    ],
+    [
+      'the root package',
+      'value.changed',
+      'github.com/acme/demo',
+      `[in the root folder at \`headsha\`](${tree}/headsha0000)`,
+    ],
+    [
+      'the root package of a major version',
+      'value.changed',
+      'github.com/acme/demo/v2',
+      `[in the root folder at \`headsha\`](${tree}/headsha0000)`,
+    ],
+    [
+      'a package that the file list does not hold',
+      'value.changed',
+      'github.com/acme/demo/missing',
+      `[in the repository at \`headsha\`](${tree}/headsha0000)`,
+    ],
+    [
+      'a folder that holds only Go tests',
+      'declaration.removed',
+      'github.com/acme/demo/only',
+      `[in the repository at \`basesha\`](${tree}/basesha0000)`,
+    ],
+  ])('links %s', (_name, change, namespace, expected) => {
+    const report = new SummaryFormatter().format(
+      [finding({ change, namespace, file: null, line: null, side: null })],
+      options,
+    );
+
+    expect(report).toContain(expected);
+  });
+
+  test.each([
+    ['removed with no side', 'declaration.removed', null, 'basesha0000'],
+    ['removed on the base side', 'declaration.removed', 'base', 'basesha0000'],
+    ['removed on the head side', 'declaration.removed', 'head', 'headsha0000'],
+    ['changed with no side', 'value.changed', null, 'headsha0000'],
+    ['changed on the base side', 'value.changed', 'base', 'basesha0000'],
+  ] as const)('links a finding %s at %s', (_name, change, side, sha) => {
+    const report = new SummaryFormatter().format(
+      [finding({ change, side, file: null, line: null, namespace: null })],
+      options,
+    );
+
+    expect(report).toContain(`(${tree}/${sha})`);
+  });
+
+  test('does not look for a package folder in another language', () => {
+    const report = new SummaryFormatter().format(
+      [finding({ namespace: 'rules', file: null, line: null })],
+      { ...options, language: 'python' },
+    );
+
+    expect(report).toContain('in the repository at');
+  });
+});
+
+describe('SummaryFormatter links a Go constant of a package with several files', () => {
+  test.each(['IDPrefix', 'TypeStyle'])(
+    'links %s to its package folder',
+    (name) => {
+      const namespace = 'github.com/mridang/vacuum-plugin-extra/rules';
+      const report = new SummaryFormatter().format(
+        [
+          finding({
+            change: 'value.changed',
+            namespace,
+            symbol: `${namespace}.${name}`,
+            file: null,
+            line: null,
+          }),
+        ],
+        {
+          repoUrl: 'https://github.com/mridang/vacuum-plugin-extra',
+          sha: 'headsha',
+          baseSha: 'basesha',
+          language: 'go',
+          files: new Set(['main.go', 'rules/rule.go', 'rules/spec.go']),
+        },
+      );
+
+      expect(report).toContain(
+        '[in folder `rules`](https://github.com/mridang/vacuum-plugin-extra/tree/headsha/rules)',
+      );
+    },
+  );
 });
