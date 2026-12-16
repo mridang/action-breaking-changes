@@ -191462,6 +191462,10 @@ async function readFindings(workDir) {
  */
 const MAX_ACTIONS_SUMMARY_LENGTH = 1_048_576;
 const collator = new Intl.Collator('en');
+/** How many characters of a commit sha a label shows. */
+const SHORT_SHA_LENGTH = 7;
+/** The characters that `encodeURI` keeps but that would cut a Markdown link short. */
+const LINK_BREAKING = /[#?()]/gu;
 /** The characters that Markdown or HTML would interpret. */
 const MARKDOWN = /[\\`*_[\]<>&|]/gu;
 /** What breakdance puts between a namespace and the name inside it. */
@@ -191495,6 +191499,8 @@ function byPosition(a, b) {
  * Formats breaking change findings as a Markdown summary.
  */
 class SummaryFormatter {
+    /** The folders of each file list, built once per list. */
+    folders = new WeakMap();
     /**
      * Formats the findings as Markdown, cut to the size GitHub accepts.
      * @param findings - The findings of the check.
@@ -191596,25 +191602,54 @@ class SummaryFormatter {
         return this.escape(words.charAt(0).toUpperCase() + words.slice(1));
     }
     /**
-     * The symbol as code, without the namespace its heading shows, linked to the
-     * line that declares it.
+     * The symbol as code, without the namespace its heading shows, with a link
+     * to where it is declared. A link that is less exact than the declaration
+     * itself says what it points at.
      */
-    link({ file, line, symbol, namespace, side }, options) {
-        const { repoUrl, sha: headSha, files: headFiles, baseSha, baseFiles, } = options;
+    link({ file, line, symbol, namespace, side, precision }, options) {
         const onBase = side === 'base';
-        const sha = onBase ? baseSha : headSha;
-        const files = onBase ? baseFiles : headFiles;
+        const sha = onBase ? options.baseSha : options.sha;
+        const files = onBase ? options.baseFiles : options.files;
         const inside = namespace !== null && symbol.startsWith(namespace)
             ? symbol.slice(namespace.length)
             : '';
         const name = this.code(SEPARATOR.test(inside) ? inside.replace(SEPARATOR, '') : symbol);
-        if (file === null ||
-            sha === undefined ||
-            (files !== undefined && !files.has(file))) {
-            return name;
+        const tree = `${options.repoUrl}/tree/${sha}`;
+        if (file === null) {
+            return `${name} [in the repository at ${this.code(sha.slice(0, SHORT_SHA_LENGTH))}](${tree})`;
         }
-        const anchor = line === null ? '' : `#L${line}`;
-        return `[${name}](${repoUrl}/blob/${sha}/${encodeURI(file)}${anchor})`;
+        if (files !== undefined && !files.has(file)) {
+            const folder = this.deepestFolder(file, files);
+            return folder === undefined
+                ? `${name} [in the repository at ${this.code(sha.slice(0, SHORT_SHA_LENGTH))}](${tree})`
+                : `${name} [in folder ${this.code(folder)}](${tree}/${this.path(folder)})`;
+        }
+        const url = `${options.repoUrl}/blob/${sha}/${this.path(file)}`;
+        if (precision === 'file' || line === null) {
+            return `[${name}](${url})`;
+        }
+        return precision === 'enclosing'
+            ? `${name} [in ${this.code([file, line].join(':'))}](${url}#L${line})`
+            : `[${name}](${url}#L${line})`;
+    }
+    /** The deepest folder above the file that holds a file of the list, if any. */
+    deepestFolder(file, files) {
+        const folders = this.folders.get(files) ?? this.foldersOf(files);
+        this.folders.set(files, folders);
+        return this.ancestors(file).findLast((folder) => folders.has(folder));
+    }
+    /** Every folder that holds a file of the list, at any depth. */
+    foldersOf(files) {
+        return new Set([...files].flatMap((file) => this.ancestors(file)));
+    }
+    /** The folders above a path, outermost first. */
+    ancestors(file) {
+        const parts = file.split('/').slice(0, -1);
+        return parts.map((_part, index) => parts.slice(0, index + 1).join('/'));
+    }
+    /** A repository path as it is written in a link. */
+    path(value) {
+        return encodeURI(value).replaceAll(LINK_BREAKING, (character) => `%${(character.codePointAt(0) ?? 0).toString(16).toUpperCase()}`);
     }
     /** A code span. A pipe would end the table cell, so it is escaped. */
     code(text) {

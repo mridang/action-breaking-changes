@@ -6,7 +6,7 @@ A GitHub Action that finds breaking API changes in a pull request. It compares t
 
 - **Language-Aware Comparison**: Supports Java, .NET, PHP, Python, Ruby, TypeScript, Go, Rust, Swift and Dart, with the rules that `breakdance` registers for each language.
 - **No Checkout Needed**: The action reads the documentation from workflow artifacts through the GitHub API, so the pull request does not have to be built or checked out.
-- **Clear Results**: Each breaking change is reported as a GitHub annotation on the file where the API was declared, and the job summary lists every change with why it breaks and a link to the line. A file that is not in the repository at the head commit, such as a generated file, is shown as plain code without a link, and when more than three removed supertypes share one parent, the summary lists the first three and counts the rest.
+- **Clear Results**: Each breaking change is reported as a GitHub annotation on the file where the API was declared, and the job summary lists every change with why it breaks and a link to the line. Every row has a link, and when more than three removed supertypes share one parent, the summary lists the first three and counts the rest.
 
 ### Why?
 
@@ -96,7 +96,7 @@ Scala and other JVM languages are not supported, so scaladoc and Dokka output ca
 
 ## Getting file paths and lines
 
-Each finding links to the file and line that declare the symbol. A symbol that was removed links to the base commit, and every other symbol links to the head commit. A finding with no file is shown without a link. How much `breakdance` can find depends on how the docs were generated.
+Each finding links to the file and line that declare the symbol. A symbol that was removed links to the base commit, and every other symbol links to the head commit. When `breakdance` can only locate the enclosing type, the link says so, such as `in src/foo.rs:12`, and when it can only locate the file, the link has no line. A file that is not in the repository at its commit, such as a generated file, links to the deepest folder of its path that is, and a finding with no file or no such folder links to the repository at that commit. How much `breakdance` can find depends on how the docs were generated.
 
 - **Java**: Run `javadoc` with `-linksource`, so that links and annotations can point at real source lines. Without it, findings have a file but no line. An anchor can land one line early, on an annotation directly above a method. Upload the javadoc output folder as the root of `docs-<sha>.tar`. For an Android or library project whose dependencies are not on the classpath, add `--ignore-source-errors`, otherwise `javadoc` stops with `cannot find symbol` and uploads nothing. A type that `javadoc` cannot resolve is shown unqualified in the summary, such as `JSONArray` and not `org.json.JSONArray`. A removed class also lists each of its members as its own row.
 
