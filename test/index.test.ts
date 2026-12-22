@@ -179,7 +179,7 @@ const DEFAULT_INPUTS = {
   'github-token': 'token',
   workflow: 'docs.yml',
   path: '.',
-  'breakdance-version': '1.8.14',
+  'breakdance-version': '1.8.15',
 };
 
 beforeEach(() => {
