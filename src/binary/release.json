@@ -1,7 +1,7 @@
 {
-  "version": "1.8.19",
+  "version": "1.8.24",
   "sha256": {
-    "breakdance-linux-amd64": "e32dcec931e089f89fbf40ce7b57751aed8570d2a9a56af2a27e0af74519d264",
-    "breakdance-linux-arm64": "a1f4451e1137300ab1b262a1c1c4e9b7e6b34b15b4cb8aa3672a69193903fab0"
+    "breakdance-linux-amd64": "bed062429227e21404cac88c470dbfed68a4e17e7146772298cb84352a4954c6",
+    "breakdance-linux-arm64": "30590d90e073ad6825284b7f6a54b82aff92e2e20bb656f5e03fe98ea2d7250e"
   }
 }
