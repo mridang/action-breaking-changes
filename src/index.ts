@@ -104,7 +104,7 @@ export interface ActionSteps {
 }
 
 /** The repository and commit whose files are listed. */
-interface FileListRequest {
+export interface FileListRequest {
   /** The token that reads the repository. */
   token: string;
   /** The owner of the repository. */
