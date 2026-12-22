@@ -268,10 +268,9 @@ export class SummaryFormatter implements ResultFormatter<SummaryOptions> {
     { change, file, line, symbol, namespace, side, precision }: Finding,
     options: SummaryOptions,
   ): string {
-    // breakdance 1.8.13 and older give no side to a finding with no file.
-    const onBase =
-      side === 'base' ||
-      (file === null && !side && change === 'declaration.removed');
+    const isRemovedWithoutSide =
+      file === null && !side && change === 'declaration.removed';
+    const onBase = side === 'base' || isRemovedWithoutSide;
     const sha = onBase ? options.baseSha : options.sha;
     const files = onBase ? options.baseFiles : options.files;
     const inside =

@@ -159,7 +159,7 @@ export function filesFromTree(tree: {
  * const files = await listRepositoryFiles({ token, owner, repo, sha: headSha });
  * ```
  */
-export async function listRepositoryFiles(
+async function listRepositoryFiles(
   request: FileListRequest,
 ): Promise<ReadonlySet<string> | undefined> {
   try {
