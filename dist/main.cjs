@@ -220421,7 +220421,7 @@ function breakdanceAssetName(platform, arch) {
     return `breakdance-linux-${suffix}`;
 }
 
-const version="1.8.34";var release = {version:version};
+const version="1.8.35";var release = {version:version};
 
 /**
  * @file Provides the breakdance binary that is shipped inside the action.
