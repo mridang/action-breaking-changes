@@ -104,7 +104,7 @@ export interface ActionSteps {
 }
 
 /** The repository and commit whose files are listed. */
-export interface FileListRequest {
+interface FileListRequest {
   /** The token that reads the repository. */
   token: string;
   /** The owner of the repository. */
@@ -159,7 +159,7 @@ export function filesFromTree(tree: {
  * const files = await listRepositoryFiles({ token, owner, repo, sha: headSha });
  * ```
  */
-export async function listRepositoryFiles(
+async function listRepositoryFiles(
   request: FileListRequest,
 ): Promise<ReadonlySet<string> | undefined> {
   try {
